@@ -15,6 +15,78 @@ adapter.
 An entry is needed where a version-1 application behaves differently or has to change something.
 Everything else belongs in the wiki, in [`DECISIONS.md`](./DECISIONS.md), or nowhere.
 
+## Short version
+
+This is the upgrade from version 1 to 2.0 on one page. The full list below is the reference.
+
+1. Swap the dependencies: Java 21, Spring Boot 4.1, the new artifact names and the groupId
+   `io.vanillabp`, see [the runtime and the dependencies](#the-runtime-and-the-dependencies). The
+   file of your adapter names its artifacts.
+2. Start the application and follow the startup messages until it comes up. Each message names
+   what is wrong and what to write instead. An entry below which begins with "The start tells you
+   this." is one of them.
+3. Then go through what no start can tell you.
+
+Configuration and data:
+
+- Write the [workflow module id](#workflow-modules-are-declared-by-a-file) you had into
+  `META-INF/workflow-module`, because a new id cuts running workflows off.
+- Keep the adapter type as the [adapter id](#an-adapter-id-names-one-bpms-instance), because
+  VanillaBP stores it and nothing serves a renamed one.
+- Move the connection keys of your BPMS' own Spring integration to `vanillabp.adapters.<id>.*`, and
+  look up every other key in the table [key by key](#key-by-key).
+- The [default way to keep workflow modules apart](#keeping-workflow-modules-apart) is the tenant of
+  version 1, and switching it is a migration in the BPMS.
+- [Four new tables](#the-outbox-and-the-delivery-log) appear in the database of your aggregates at
+  the first boot, unless you set `vanillabp.outbox.create-schema: false`.
+- [Workflows which version 1 started](#what-your-running-workflows-bring-with-them) keep what their
+  BPMS holds, and on Camunda 8 two things in your code need a look.
+
+Your code:
+
+- The [`ProcessService` overloads which took a message object](#three-processservice-overloads-are-gone)
+  are gone, so name the message instead.
+- Before you [remove `@Transactional`](#remove-transactional-from-workflow-services), make sure no
+  business method of the class loses its transaction with it.
+- A declared value whose path [runs through a `null` object](#only-a-boolean-and-a-text-reach-the-bpms-unasked)
+  stops the workflow at runtime, not at the start.
+- A `Date` now travels as an instant, so a BPMN expression which compares
+  [the old text](#a-javautilcalendar-is-refused-a-date-travels-as-an-instant) reads something else.
+- If you wrote [`version`](#version-decides-which-method-serves-a-task) on `@WorkflowTask` or
+  `@BpmnProcess`, it applies now, and a version which no method serves fails at its delivery.
+- [`startWorkflowByMessage`](#a-message-starts-only-the-process-of-its-own-processservice) starts
+  only the process of its own `ProcessService` and throws for any other message.
+- A [value which does not fit its `@TaskParam`](#a-value-which-does-not-fit-its-taskparam) fails the
+  task with a clear message, for the same pairs which version 1 refused.
+
+Behaviour:
+
+- [A workflow is started after your commit](#a-workflow-is-started-in-two-phases), at least once,
+  so it shows up in the BPMS a moment later.
+- A task which was open before the upgrade
+  [runs its handler again](#a-repeated-delivery-does-not-run-your-handler-again) at its next
+  delivery, so keep the guards in your handlers.
+- An [operation fails while its BPMS is down](#an-operation-finds-its-bpms-by-asking), and the ids
+  of the viewer API are opaque.
+- [Every BPMS follows one error contract](#one-error-contract-for-workflowtask-methods): a
+  `TaskException` commits and raises a BPMN error, any other exception rolls back.
+- [DMN files next to your BPMN files](#decision-tables-are-deployed-with-the-workflow-module) are
+  deployed by VanillaBP, so your own way of deploying them makes a second writer.
+- [Two branches which write one aggregate](#two-writers-on-one-workflow-aggregate) lose a write
+  unless the aggregate has a version attribute.
+- On MongoDB an [aggregate which did not change is not saved](#an-aggregate-in-mongodb-which-did-not-change-is-not-written),
+  so a save callback which saves referenced documents does not run.
+
+Operation:
+
+- [The outbox costs](#what-the-upgrade-costs-under-load) a row per operation and four dispatch
+  threads, so count them into the pool of your database.
+- [Operations has to watch](#what-operations-has-to-watch) blocked outbox entries, the cleanup
+  window at night with its time zone, and the retention of the delivery records.
+
+Nothing to change, but worth knowing: [what you may delete](#what-you-may-delete) and
+[a workflow module's own files are defaults](#a-workflow-modules-own-files-are-defaults).
+
 ## 2.0
 
 The sections follow the order in which you carry out an upgrade.
@@ -75,6 +147,8 @@ application with one use case was the same.
 ### Configuration
 
 #### `default-adapter` becomes `prioritized-adapters`
+
+The start tells you this.
 
 Version 1 named the one adapter of a module. Version 2 names an ordered list of adapters, because
 several BPMS may serve one application. This turns a BPMS migration into a matter of configuration.
@@ -247,6 +321,8 @@ the wiki page [Spring Boot integration](https://github.com/vanillabp/adapter-pla
 
 #### What the startup says about a configuration
 
+The start tells you this.
+
 A defect in the configuration shows up while the application starts, not at the first workflow. If
 an adapter section is missing, the application still boots, and a message names the keys to add. If
 a section contradicts itself, the boot ends, and the message names what is missing. Messages name
@@ -290,6 +366,8 @@ stays abstract.
 
 #### One class declares the processes of one workflow aggregate
 
+The start tells you this.
+
 `@WorkflowService.secondaryBpmnProcesses` now takes effect. The version-1 platform integration
 ignored it. Every BPMN process id a class declares is wired for task processing. A secondary entry
 has to name an explicit `bpmnProcessId`.
@@ -302,6 +380,8 @@ you about this while the application starts. Version 1 picked one of the process
 order in which the classes happened to be found.
 
 #### A BPMN process belongs to one workflow aggregate
+
+The start tells you this.
 
 Classes of different workflow aggregates may no longer declare the same BPMN process in one workflow
 module. It does not matter how each of them declares it, as `bpmnProcess` or in
@@ -350,6 +430,8 @@ transaction boundary which does not exist.
 
 #### A workflow service is found because it is a bean
 
+The start tells you this.
+
 VanillaBP no longer scans the classpath for classes which carry `@WorkflowService`. It walks the
 bean definitions of the application and keeps those whose class carries the annotation. This makes
 a start noticeably faster.
@@ -374,6 +456,8 @@ inherits it. Neither kind was ever wired, in version 1 just as now. The report n
 says what to do about it.
 
 #### The workflow aggregate says what the BPMS sees
+
+The start tells you this.
 
 `@SyncWithBPMS` and `@NoSyncWithBPMS` now exist. Version 1 documented them but never shipped them.
 So an aggregate without an annotation hands every attribute to the BPMS, together with everything
@@ -541,6 +625,8 @@ instead. The measurement is decision 57, and the reasoning is decision 55 in
 
 #### A workflow the BPMS starts needs a method which builds its aggregate
 
+The start tells you this.
+
 Version 1 did not support a process which the BPMS starts on its own, so there is nothing to
 migrate. If you model a timer, signal or conditional start event in version 2, the workflow service
 of that process needs a `@WorkflowStartedByBpms` method which RETURNS the workflow aggregate. Without
@@ -651,6 +737,8 @@ transaction back and leaves the retry to the BPMS.
 
 #### A task something else serves can say so
 
+The start tells you this.
+
 Version 1 ended the start for every task of your process which had no `@WorkflowTask` method,
 including user tasks. Version 2 does the same. What is new is a way out for a task which somebody
 else serves on purpose. That may be a user task worked on through a task list, or a job which
@@ -668,6 +756,8 @@ task in version 1.
 ([Workflow tasks](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#a-task-something-else-serves))
 
 #### A process nobody claims can say so
+
+The start tells you this.
 
 Version 1 ended the start for every BPMN process which no `@WorkflowService` declared. This
 included a process which only sits in the same file as yours. Version 2 does the same. What is new is
@@ -737,6 +827,8 @@ overridden `persistOrUpdate` of the repository.
 
 #### An expression in your model is named at the start
 
+The start tells you this.
+
 A version-1 model full of expressions deploys as before. What is new is that the start says what the
 expressions cost. An expression which walks a path (`${order.shipping.express}`) or calls something
 (`${count(order.items) > 3}`) leads to a warning per BPMN process. It ties the model to the shape of
@@ -762,6 +854,8 @@ The same line at the workflow module or at `vanillabp` covers everything below i
 specific level wins.
 
 #### What the startup says about the versions your BPMS still holds
+
+The start tells you this.
 
 The first boot of the upgraded application reads the process versions which its BPMS still holds.
 It asks whether this application serves their task definitions, and it counts the workflows which
