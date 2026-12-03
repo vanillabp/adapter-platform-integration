@@ -62,7 +62,7 @@ jobs:
         uses: ./.github/actions/use-maven
       - uses: actions/setup-java@v6
         with:
-          java-version: 25.0.5+8
+          java-version: 25
           distribution: temurin
       # Read only: this job never writes the cache. The run builds into two Maven
       # repositories of its own, and both start from a copy of this one, so the
