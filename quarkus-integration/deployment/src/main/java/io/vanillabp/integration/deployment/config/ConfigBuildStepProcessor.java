@@ -14,6 +14,7 @@ import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.annotations.ExecutionTime;
 import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.ObjectSubstitutionBuildItem;
+import io.quarkus.deployment.builditem.StaticInitConfigBuilderBuildItem;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import io.vanillabp.integration.adapter.spi.MigratableProcessService;
 import io.vanillabp.integration.deployment.processservice.VanillaBpMigratableProcessServiceBuildItem;
@@ -21,6 +22,7 @@ import io.vanillabp.integration.deployment.workflowmodule.VanillaBpWorkflowModul
 import io.vanillabp.integration.deployment.workflowmodule.WorkflowModuleSpecificConfigBuilderBuildItem;
 import io.vanillabp.integration.extension.spi.settings.VanillaBpSettings;
 import io.vanillabp.integration.runtime.config.MigrationAdapterPropertiesRecorder;
+import io.vanillabp.integration.runtime.config.UnknownKeysAreCheckedAtRuntimeInit;
 import jakarta.enterprise.context.ApplicationScoped;
 
 /**
@@ -91,6 +93,21 @@ public class ConfigBuildStepProcessor {
                 .done());
 
     return new MigrationAdapterPropertiesBuildItem();
+
+  }
+
+  /**
+   * Leaves the check for unknown keys below <code>vanillabp</code> to the runtime
+   * configuration, which knows the mappings of every part. The static-init configuration knows
+   * only the mappings which a bean injects. So it would end the start on correct keys of the
+   * platform and of the other adapters. See decision 155 in the repository's DECISIONS.md.
+   *
+   * @return The builder which the static-init configuration runs
+   */
+  @BuildStep
+  StaticInitConfigBuilderBuildItem checkUnknownKeysAtRuntimeInitOnly() {
+
+    return new StaticInitConfigBuilderBuildItem(UnknownKeysAreCheckedAtRuntimeInit.class);
 
   }
 

@@ -1374,15 +1374,30 @@ parameter where your BPMS can suspend a workflow. The variant without it stays f
 has nothing to report.
 
 Your configuration overlay is a runtime `@ConfigRoot @ConfigMapping(prefix = "vanillabp")` in the
-runtime module. Two things about it will cost you a day if you learn them the hard way.
+runtime module. Three things about it will cost you a day if you learn them the hard way.
 
-- Every key your adapter reads has to be modelled in that mapping. The platform no longer ignores
-  unknown keys under `vanillabp.*`. That is how a typo becomes a startup failure.
-- Never `@Inject` a `@ConfigMapping` interface. Injecting it turns the mapping into a static-init
-  one. Then the whole `vanillabp.*` tree is validated before any adapter extension registered its
-  runtime overlay. So every key of an adapter fails the startup, and the message points at the key,
-  not at the injection which caused it. Read the mapping instead, through
-  `ConfigProvider.getConfig().unwrap(SmallRyeConfig.class).getConfigMapping(...)`.
+- Every key your adapter reads has to be modelled in that mapping. The platform does not ignore
+  unknown keys under `vanillabp.*`. That is how a typo becomes a startup failure. This includes a
+  key which your adapter reads as a system property: SmallRye reports a system property below
+  `vanillabp` which no mapping knows, just like a line in `application.yaml`.
+- Never declare a build-time `@ConfigMapping` with the prefix `vanillabp`, not even an empty one.
+  When a build-time and a run-time mapping share a prefix, Quarkus puts the whole prefix on its
+  ignore list. Then no key below `vanillabp` is checked any more, in the whole application, and a
+  typo only logs "Unrecognized configuration key". If your deployment module needs a build-time
+  mapping, give it a prefix of its own.
+- Read the mapping, do not inject it:
+  `ConfigProvider.getConfig().unwrap(SmallRyeConfig.class).getConfigMapping(...)`. An injected
+  mapping becomes part of the static-init configuration, where it is the only mapping of
+  `vanillabp`. The platform makes the static-init configuration leave keys below `vanillabp`
+  alone, and the runtime configuration checks them with every mapping (decision 155). So an
+  injection no longer ends the start on correct keys. Reading the mapping is still the safer way,
+  because nothing then depends on that rule.
+
+In an application with two adapters, the mappings of both together decide what is known. So a key
+of one adapter below the id of the other adapter passes the check. Your adapter has to refuse it
+itself, at startup: for every id whose type is not yours, look at your overlay's sections at all
+four levels, and end the start where one of them sets a key. The type of an id comes from the
+platform, through `MigrationAdapterProperties.adapterTypes()`, never from your overlay.
 
 ### On both platforms
 

@@ -1,0 +1,16 @@
+vanillabp:
+  prioritized-adapters:
+    - test
+  adapters:
+    test:
+      type: dummy
+      conection: somewhere
+  workflow-modules:
+    test-module:
+      adapters:
+        test:
+          resources-location: classpath:test-module/processes/dummy
+      workflows:
+        SampleWorkflowService:
+          prioritised-adapters:
+            - test
