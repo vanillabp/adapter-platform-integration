@@ -6075,3 +6075,48 @@ the method, the element, the BPMN process and the version. A version which a BPM
 gets the same warning, as `DeployedProcessVersionsCheck` already does for its own findings.
 
 Nothing cites this entry yet. The code which builds the check cites it in the javadoc of the check.
+
+### 155. On Quarkus, only the runtime configuration checks for unknown keys below vanillabp
+
+Proposed on 2026-12-06, while the Quarkus check for unknown keys was turned on in the adapters.
+
+**What was wrong.** A key below `vanillabp` which no mapping knows ends the start on Quarkus. SmallRye
+checks it every time Quarkus builds a configuration, and Quarkus builds two. The runtime
+configuration knows the mappings of every extension. The static-init configuration knows only the
+mappings which a bean injects. The Camunda 7 adapter injected its overlay. So in the static-init
+configuration, its overlay was the only mapping of `vanillabp`, and every key of the platform looked
+unknown there: `prioritized-adapters`, `adapters.<id>.type`, the `resources-location` of a workflow
+module, and so on. A trial without the adapter's empty build-time mapping ended the start of 47 of
+its 55 Quarkus test classes on keys which were correct. The platform's mapping knew every one of
+them. The cause was the phase, not a missing key.
+
+**What.** The platform's deployment module registers `UnknownKeysAreCheckedAtRuntimeInit` as a
+builder of the static-init configuration. It calls `withMappingIgnore("vanillabp.**")` there and
+nowhere else. The runtime configuration still checks every key below `vanillabp` against all
+mappings, and still ends the start for a key nobody reads. The values of an injected mapping are
+read as before. So the rule "every key is known to some mapping" no longer depends on how each part
+reads its mapping. `ADAPTER-AUTHORS.md` still tells adapters to read their mapping and not to inject
+it.
+
+**What the platform does not solve.** An extension with a build-time mapping of the prefix
+`vanillabp` still turns the check off for the whole application. Quarkus then puts `vanillabp.**`
+on its ignore list (`BuildTimeConfigurationReader`), for both configurations. Each adapter removes
+such a mapping in its own repository. In an application with two adapters, the union of their
+mappings accepts a key of one adapter below the id of the other. Each adapter refuses that itself,
+with the type of each id from `MigrationAdapterProperties.adapterTypes()`.
+
+**Rejected.** Registering every mapping of `vanillabp` in the static-init configuration as well: it
+needs a `ConfigMappingBuildItem` for each config root of another extension, and those also become
+CDI beans, which risks two beans of one mapping. Taking the check away from SmallRye and running
+`UnreadKeys` of the core on Quarkus too: it would give the guiding message of Spring Boot, but it
+means repeating SmallRye's rules for lists, maps and environment variables. That is a story of its
+own.
+
+**Where it is cited.**
+
+- javadoc of `UnknownKeysAreCheckedAtRuntimeInit` and of
+  `ConfigBuildStepProcessor#checkUnknownKeysAtRuntimeInitOnly` (the citation)
+- `quarkus-integration/README.md`, the paragraph about adapter overlays (the citation)
+- `migration-adapter/ADAPTER-AUTHORS.md`, the section about the Quarkus overlay (the citation)
+- tests: `PlatformKeysNextToAMappingReadAtStaticInitTest`, `TypoNextToAMappingReadAtStaticInitTest`
+

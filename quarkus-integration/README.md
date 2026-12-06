@@ -174,6 +174,14 @@ Spring Boot uses reflection at runtime. The Quarkus integration does as much as 
    instead, or the key it most likely is. `QuarkusMigrationAdapterPropertiesMapperTest` tests the mapping onto the core
    model, `UnknownPropertyKeyConfigurationTest` tests the typo, and
    `EnvironmentVariableMisbindingTest` tests the environment variable which does not bind.
+   The check runs in the runtime configuration only. Quarkus also builds a static-init
+   configuration, and that one knows only the mappings which a bean injects. Where an adapter
+   injects its overlay, the static-init configuration knows that overlay alone, and the keys of the
+   platform look unknown there. So the build registers `UnknownKeysAreCheckedAtRuntimeInit` for the
+   static-init configuration, which leaves keys below `vanillabp` to the runtime configuration
+   (decision 155 in DECISIONS.md). `PlatformKeysNextToAMappingReadAtStaticInitTest` and
+   `TypoNextToAMappingReadAtStaticInitTest` hold it. An extension with a build-time mapping of the
+   prefix `vanillabp` still turns the check off, because Quarkus then ignores the whole prefix.
 8. **Runtime deployment pipeline:** `VanillaBpDeploymentRunner` (runtime module) observes the
    `StartupEvent`. It runs the core `DeploymentService` for every workflow module found on the
    classpath:
