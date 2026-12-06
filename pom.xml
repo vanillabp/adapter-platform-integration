@@ -106,7 +106,8 @@
   <!-- Every module inherits this POM, the Spring Boot modules and the Quarkus modules alike.
        An entry here beats the BOM of both platforms in every module. So a library which a
        platform BOM manages gets no entry here: the platform modules take it from their own
-       BOM, and the modules which both platforms use take it from shared-parent/pom.xml. -->
+       BOM, and the modules which both platforms use take it from shared-parent/pom.xml.
+       See decision 154 in the repository's DECISIONS.md. -->
   <dependencyManagement>
     <dependencies>
       <dependency>
