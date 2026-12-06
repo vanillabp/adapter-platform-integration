@@ -30,6 +30,10 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * This test is the caller which names the file this repository publishes and the tools
  * this build uses.
  * <p>
+ * The third assertion is about the platform BOMs. A Spring Boot module takes the Spring Boot
+ * BOM, a Quarkus module the Quarkus BOM, and the root POM takes neither. A module which gets
+ * both builds with versions the other platform chose.
+ * <p>
  * This repository writes no flattened POM. So an application reads the same
  * {@code pom.xml} as a reviewer, and the check reads it too.
  */
@@ -63,6 +67,16 @@ public class PublishedPomsTest {
     PublishedPoms
         .ofTheRepositoryUnderTest(PublishedPoms.THE_SOURCE_POM)
         .handAnApplicationNoPropertyInsteadOfAValue();
+
+  }
+
+  @Test
+  @DisplayName("no module of this repository gets the BOMs of both platforms")
+  public void noModuleGetsTheBomsOfBothPlatforms() {
+
+    PublishedPoms
+        .ofTheRepositoryUnderTest(PublishedPoms.THE_SOURCE_POM)
+        .onlyOnePlatformBomPerModule();
 
   }
 

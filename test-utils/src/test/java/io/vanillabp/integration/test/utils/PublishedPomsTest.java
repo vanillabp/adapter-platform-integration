@@ -712,6 +712,242 @@ public class PublishedPomsTest {
 
   }
 
+  /** The import of the Spring Boot BOM, as a platform parent writes it. */
+  private static final String SPRING_BOOT_BOM = """
+      <dependencyManagement>
+        <dependencies>
+          <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-dependencies</artifactId>
+            <version>4.1.3</version>
+            <type>pom</type>
+            <scope>import</scope>
+          </dependency>
+        </dependencies>
+      </dependencyManagement>
+      """;
+
+  /** The import of the Quarkus BOM, as a platform parent writes it. */
+  private static final String QUARKUS_BOM = """
+      <dependencyManagement>
+        <dependencies>
+          <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-bom</artifactId>
+            <version>3.40.2</version>
+            <type>pom</type>
+            <scope>import</scope>
+          </dependency>
+        </dependencies>
+      </dependencyManagement>
+      """;
+
+  @Test
+  @DisplayName("A repository whose platform parents each import their own BOM passes")
+  public void aRepositoryWhosePlatformParentsEachImportTheirOwnBomPasses(
+      @TempDir final Path root) throws IOException {
+
+    writePom(root, PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <artifactId>root</artifactId>
+        </project>
+        """);
+    writePom(root.resolve("spring-boot"), PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <parent>
+            <artifactId>root</artifactId>
+          </parent>
+          <artifactId>spring-boot-parent</artifactId>
+          %s
+        </project>
+        """.formatted(SPRING_BOOT_BOM));
+    writePom(root.resolve("spring-boot/runtime"), PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <parent>
+            <artifactId>spring-boot-parent</artifactId>
+          </parent>
+          <artifactId>spring-boot-runtime</artifactId>
+        </project>
+        """);
+    writePom(root.resolve("quarkus"), PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <parent>
+            <artifactId>root</artifactId>
+          </parent>
+          <artifactId>quarkus-parent</artifactId>
+          %s
+        </project>
+        """.formatted(QUARKUS_BOM));
+    writePom(root.resolve("quarkus/runtime"), PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <parent>
+            <artifactId>quarkus-parent</artifactId>
+          </parent>
+          <artifactId>quarkus-runtime</artifactId>
+        </project>
+        """);
+
+    assertDoesNotThrow(
+        () -> PublishedPoms
+            .ofTheRepositoryAt(root, PublishedPoms.THE_SOURCE_POM)
+            .onlyOnePlatformBomPerModule());
+
+  }
+
+  @Test
+  @DisplayName("A platform BOM in the root POM is reported, because every module inherits it")
+  public void aPlatformBomInTheRootPomIsReported(
+      @TempDir final Path root) throws IOException {
+
+    writePom(root, PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <artifactId>root</artifactId>
+          %s
+        </project>
+        """.formatted(SPRING_BOOT_BOM));
+
+    final var failure = assertThrows(AssertionError.class,
+        () -> PublishedPoms
+            .ofTheRepositoryAt(root, PublishedPoms.THE_SOURCE_POM)
+            .onlyOnePlatformBomPerModule());
+
+    assertTrue(
+        failure
+            .getMessage()
+            .contains(
+                "pom.xml, the root POM, imports org.springframework.boot:spring-boot-dependencies"),
+        () -> "The failure does not name the import of the root POM: "
+            + failure.getMessage());
+
+  }
+
+  @Test
+  @DisplayName("A module whose chain of parents brings both BOMs is reported with each import")
+  public void aModuleWhoseChainOfParentsBringsBothBomsIsReported(
+      @TempDir final Path root) throws IOException {
+
+    writePom(root, PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <artifactId>root</artifactId>
+        </project>
+        """);
+    writePom(root.resolve("integration"), PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <parent>
+            <artifactId>root</artifactId>
+          </parent>
+          <artifactId>integration-parent</artifactId>
+          %s
+        </project>
+        """.formatted(SPRING_BOOT_BOM));
+    writePom(root.resolve("integration/quarkus"), PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <parent>
+            <artifactId>integration-parent</artifactId>
+          </parent>
+          <artifactId>quarkus-runtime</artifactId>
+          %s
+        </project>
+        """.formatted(QUARKUS_BOM));
+
+    final var failure = assertThrows(AssertionError.class,
+        () -> PublishedPoms
+            .ofTheRepositoryAt(root, PublishedPoms.THE_SOURCE_POM)
+            .onlyOnePlatformBomPerModule());
+
+    final var module = Path.of("integration", "quarkus", PublishedPoms.THE_SOURCE_POM);
+    final var parent = Path.of("integration", PublishedPoms.THE_SOURCE_POM);
+    assertTrue(
+        failure
+            .getMessage()
+            .contains("%s gets both: %s imports io.quarkus:quarkus-bom, %s imports "
+                .formatted(module, module, parent)
+                + "org.springframework.boot:spring-boot-dependencies"),
+        () -> "The failure does not name the module and both imports: "
+            + failure.getMessage());
+    assertFalse(
+        failure
+            .getMessage()
+            .contains("the root POM"),
+        () -> "The root POM imports nothing, but is reported: "
+            + failure.getMessage());
+
+  }
+
+  @Test
+  @DisplayName("A parent spring-boot-starter-parent counts as the Spring Boot BOM")
+  public void aParentSpringBootStarterParentCountsAsTheSpringBootBom(
+      @TempDir final Path root) throws IOException {
+
+    writePom(root, PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <artifactId>root</artifactId>
+        </project>
+        """);
+    writePom(root.resolve("application"), PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <parent>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-parent</artifactId>
+            <relativePath/>
+          </parent>
+          <artifactId>application</artifactId>
+          %s
+        </project>
+        """.formatted(QUARKUS_BOM));
+
+    final var failure = assertThrows(AssertionError.class,
+        () -> PublishedPoms
+            .ofTheRepositoryAt(root, PublishedPoms.THE_SOURCE_POM)
+            .onlyOnePlatformBomPerModule());
+
+    assertTrue(
+        failure
+            .getMessage()
+            .contains("has the parent org.springframework.boot:spring-boot-starter-parent"),
+        () -> "The failure does not name the parent: "
+            + failure.getMessage());
+
+  }
+
+  @Test
+  @DisplayName("A parent found at the relativePath with another artifactId ends the chain")
+  public void aParentWithAnotherArtifactIdEndsTheChain(
+      @TempDir final Path root) throws IOException {
+
+    writePom(root, PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <artifactId>root</artifactId>
+        </project>
+        """);
+    writePom(root.resolve("spring-boot"), PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <parent>
+            <artifactId>root</artifactId>
+          </parent>
+          <artifactId>spring-boot-parent</artifactId>
+          %s
+        </project>
+        """.formatted(SPRING_BOOT_BOM));
+    // Maven finds a parent at '../pom.xml' only where that file carries the artifactId the
+    // child names. This one names a parent from outside the repository.
+    writePom(root.resolve("spring-boot/quarkus-example"), PublishedPoms.THE_SOURCE_POM, """
+        <project>
+          <parent>
+            <artifactId>parent-from-somewhere-else</artifactId>
+          </parent>
+          <artifactId>quarkus-example</artifactId>
+          %s
+        </project>
+        """.formatted(QUARKUS_BOM));
+
+    assertDoesNotThrow(
+        () -> PublishedPoms
+            .ofTheRepositoryAt(root, PublishedPoms.THE_SOURCE_POM)
+            .onlyOnePlatformBomPerModule());
+
+  }
+
   /**
    * Runs something while the working directory, which the assertion reads, is set to the
    * given directory. The property is put back afterwards, because every later test in this
