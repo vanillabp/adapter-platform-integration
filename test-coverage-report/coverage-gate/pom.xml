@@ -2,10 +2,13 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
+  <!-- built by the aggregator test-coverage-report, but its parent is the shared parent: the
+       gate belongs to neither platform, so its test libraries take the shared versions -->
   <parent>
     <groupId>io.vanillabp</groupId>
-    <artifactId>test-coverage-report</artifactId>
+    <artifactId>adapter-platform-integration-shared-parent</artifactId>
     <version>2.0.1-SNAPSHOT</version>
+    <relativePath>../../shared-parent/pom.xml</relativePath>
   </parent>
 
   <artifactId>coverage-gate</artifactId>
@@ -13,8 +16,13 @@
   <description>Breaks the build when a platform's aggregated coverage drops below the threshold, or when a module produces coverage data no aggregated report reads. Declared as the LAST module of the reactor, because it judges what the other modules produced.</description>
 
   <properties>
-    <!-- nothing to publish - this module only judges the reports -->
+    <!-- nothing to publish - this module only judges the reports. Its parent is not
+         test-coverage-report, so it repeats the three settings which that POM gives the
+         report modules -->
     <maven.install.skip>true</maven.install.skip>
+    <maven.deploy.skip>true</maven.deploy.skip>
+    <skip.central.release>true</skip.central.release>
+    <maven.javadoc.skip>true</maven.javadoc.skip>
     <!-- the gate contributes no coverage itself, so it needs no entry in any report;
          the empty agent keeps Surefire's inherited '@{jacoco.agent}' resolvable -->
     <jacoco.skip>true</jacoco.skip>
@@ -31,7 +39,6 @@
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
-      <version>6.1.3</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

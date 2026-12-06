@@ -101,7 +101,7 @@ These are the top-level modules, by directory name:
    get matching versions of all VanillaBP artifacts. The BPMS adapters are not part of it on purpose,
    because they are released on their own. Its parent is the release parent, *not* this aggregator.
    Importing a BOM imports its *effective* dependency management. So if the BOM inherited from here,
-   it would pin Lombok, SLF4J, Testcontainers and more in every application.
+   it would pin Lombok and every other version of the root POM in every application.
    The BOM gives each tool of the build a scope, and that scope applies to the application which uses
    the tool. A module which is itself a library of test tools writes its own scope where it declares
    the tool. It uses the tool in `src/main/java`, and the managed scope `test` would stop it from
@@ -160,6 +160,13 @@ These are the top-level modules, by directory name:
    The two applications of the weekly load run, one per platform. They are built only with the Maven
    profile `load-test`, so a normal build does not pay for them. `bin/load-run.sh` builds and runs
    them. [Details...](./load-test)
+10. **shared-parent:**<br>
+    A parent POM and no module of its own. The modules which both platforms use name it as their
+    parent: `test-utils`, `schema`, the modules of `migration-adapter`, `bpms-double/core`,
+    `load-harness` and `coverage-gate`. It holds the versions of the libraries these modules use, at
+    the older of the two versions which the Spring Boot BOM and the Quarkus BOM manage. So the shared
+    code uses only API which both platforms have. A Spring Boot module or a Quarkus module never
+    inherits it, and takes every version from the BOM of its own platform.
 
 ### Implementation
 
