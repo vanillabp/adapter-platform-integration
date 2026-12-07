@@ -26,6 +26,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import io.vanillabp.integration.adapter.migration.config.TimeKeys;
 import io.vanillabp.integration.runtime.config.QuarkusMigrationAdapterProperties;
 import io.vanillabp.integration.runtime.config.QuarkusMigrationAdapterPropertiesMapper;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -378,6 +379,20 @@ public class QuarkusMigrationAdapterPropertiesMapperGuardTest {
       read.add(method.getDeclaringClass().getSimpleName()
           + "."
           + method.getName());
+      final var dashedName = method
+          .getName()
+          .replaceAll("([A-Z])", "-$1")
+          .toLowerCase(java.util.Locale.ROOT);
+      if (TimeKeys
+          .lowestOf(dashedName)
+          .isPresent()) {
+        // a key which holds a time is bound as text, and the mapper parses it. So the text has
+        // to be an ISO-8601 duration, different for every seed
+        final var time = "PT%dS".formatted(11 + seed);
+        return method.getReturnType() == Optional.class
+            ? Optional.of(time)
+            : time;
+      }
       return aValueOf(method.getGenericReturnType(), seed, read);
     };
 

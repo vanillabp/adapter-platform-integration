@@ -18,20 +18,20 @@
     {
       "name": "vanillabp.outbox.poll-interval",
       "type": "java.time.Duration",
-      "description": "The fixed delay between two background polls for committed-but-unprocessed outbox entries. Polling is required for crash recovery and retries; right after a commit the entry is dispatched immediately (independently of this delay).",
-      "defaultValue": "10s"
+      "description": "The fixed delay between two background polls for committed-but-unprocessed outbox entries. Polling is required for crash recovery and retries; right after a commit the entry is dispatched immediately (independently of this delay). Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "PT10S"
     },
     {
       "name": "vanillabp.outbox.attempt-frequency",
       "type": "java.time.Duration",
-      "description": "How long to wait after a failed dispatch until the entry is retried.",
-      "defaultValue": "30s"
+      "description": "How long to wait after a failed dispatch until the entry is retried. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "PT30S"
     },
     {
       "name": "vanillabp.outbox.max-attempt-frequency",
       "type": "java.time.Duration",
-      "description": "The longest distance the growing backoff reaches. Every failed attempt doubles the wait until it arrives here, so a BPMS which comes back is noticed within this period however long it was away. The gruelbox store of 'io.vanillabp:gruelbox-phase-two-outbox' knows one fixed distance and does not follow this key.",
-      "defaultValue": "5m"
+      "description": "The longest distance the growing backoff reaches. Every failed attempt doubles the wait until it arrives here, so a BPMS which comes back is noticed within this period however long it was away. The gruelbox store of 'io.vanillabp:gruelbox-phase-two-outbox' knows one fixed distance and does not follow this key. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "PT5M"
     },
     {
       "name": "vanillabp.outbox.block-after-attempts",
@@ -42,7 +42,7 @@
     {
       "name": "vanillabp.outbox.wait-for-visibility-at-most",
       "type": "java.time.Duration",
-      "description": "How long an entry may wait for a BPMS which does not report its workflow yet, for example a Camunda 8 cluster whose exporter is behind. It is counted from the moment the entry was written, and the entry is blocked after it. Waiting like this uses no attempts. Not set by default, which means the time the attempts of 'block-after-attempts' take with the growing backoff, about four hours with the defaults."
+      "description": "How long an entry may wait for a BPMS which does not report its workflow yet, for example a Camunda 8 cluster whose exporter is behind. It is counted from the moment the entry was written, and the entry is blocked after it. Waiting like this uses no attempts. Not set by default, which means the time the attempts of 'block-after-attempts' take with the growing backoff, about four hours with the defaults. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.outbox.dispatch-threads",
@@ -59,8 +59,8 @@
     {
       "name": "vanillabp.outbox.retention",
       "type": "java.time.Duration",
-      "description": "How long successfully dispatched entries (marked as DONE) are retained before they are deleted asynchronously. What a retained entry buys is a dispatched operation somebody can still look at during support. It does not widen the deduplication window: that one ends with the dispatch. The records of processed task deliveries are kept for a period of their own, 'vanillabp.delivery.retention'.",
-      "defaultValue": "7d"
+      "description": "How long successfully dispatched entries (marked as DONE) are retained before they are deleted asynchronously. What a retained entry buys is a dispatched operation somebody can still look at during support. It does not widen the deduplication window: that one ends with the dispatch. The records of processed task deliveries are kept for a period of their own, 'vanillabp.delivery.retention'. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "P7D"
     },
     {
       "name": "vanillabp.outbox.jdbc.enabled",
@@ -161,7 +161,7 @@
     {
       "name": "vanillabp.message-time-to-live",
       "type": "java.time.Duration",
-      "description": "Bound so that a line here is answered instead of ignored: how long a correlated message waits for a workflow is written at a workflow module at the highest, at 'vanillabp.workflow-modules.<module>.message-time-to-live', '...workflows.<bpmn-process-id>.message-time-to-live' or '...workflows.<bpmn-process-id>.messages.<message-name>.message-time-to-live'. Written here, in an adapter section or at a task it ends the startup with a message naming those keys."
+      "description": "Bound so that a line here is answered instead of ignored: how long a correlated message waits for a workflow is written at a workflow module at the highest, at 'vanillabp.workflow-modules.<module>.message-time-to-live', '...workflows.<bpmn-process-id>.message-time-to-live' or '...workflows.<bpmn-process-id>.messages.<message-name>.message-time-to-live'. Written here, in an adapter section or at a task it ends the startup with a message naming those keys. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.accept-expressions-in-the-model",
@@ -187,8 +187,8 @@
     {
       "name": "vanillabp.delivery.max-task-age",
       "type": "java.time.Duration",
-      "description": "How long a task may stay open before VanillaBP reports it, counted from the moment its handler ran. A task left open by a @TaskId handler is a task the application promised to complete later, and nothing else asks whether that promise was kept. '0' switches the report off. Overridable per workflow module, per workflow and per task.",
-      "defaultValue": "30d"
+      "description": "How long a task may stay open before VanillaBP reports it, counted from the moment its handler ran. A task left open by a @TaskId handler is a task the application promised to complete later, and nothing else asks whether that promise was kept. 'PT0S' switches the report off. Overridable per workflow module, per workflow and per task. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "P30D"
     },
     {
       "name": "vanillabp.delivery.check-open-tasks-on-delivery",
@@ -205,13 +205,13 @@
     {
       "name": "vanillabp.delivery.retention",
       "type": "java.time.Duration",
-      "description": "How long the record of a processed task delivery is kept, counted from the last redelivery it answered. This is a correctness setting: a delivery arriving later than this finds no record and runs the @WorkflowTask method a second time, so the period has to cover the longest gap between a handler running and the last redelivery of that work, including however long the application is stopped. Unset means 'vanillabp.outbox.retention', which is where this number lived before the two were told apart."
+      "description": "How long the record of a processed task delivery is kept, counted from the last redelivery it answered. This is a correctness setting: a delivery arriving later than this finds no record and runs the @WorkflowTask method a second time, so the period has to cover the longest gap between a handler running and the last redelivery of that work, including however long the application is stopped. Unset means 'vanillabp.outbox.retention', which is where this number lived before the two were told apart. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.delivery.workflow-start-retention",
       "type": "java.time.Duration",
-      "description": "How long the row about a started workflow is kept, counted from the start. That row says which workflow of the BPMS a workflow aggregate belongs to, and it is read for longer than the workflow runs: changes to an aggregate keep arriving after its workflow ended, and each of them may want to name the workflow. When the period passed, the id is not known any more, so such a report finds no id and is dropped without a word. '0' keeps the rows for good.",
-      "defaultValue": "30d"
+      "description": "How long the row about a started workflow is kept, counted from the start. That row says which workflow of the BPMS a workflow aggregate belongs to, and it is read for longer than the workflow runs: changes to an aggregate keep arriving after its workflow ended, and each of them may want to name the workflow. When the period passed, the id is not known any more, so such a report finds no id and is dropped without a word. 'PT0S' keeps the rows for good. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "P30D"
     },
     {
       "name": "vanillabp.delivery.keep-workflow-start-while-aggregate-exists",
@@ -228,8 +228,8 @@
     {
       "name": "vanillabp.metrics.gauge-cache",
       "type": "java.time.Duration",
-      "description": "How long the measurement of a gauge which has to ask somebody is reused before it is taken again. Ten seconds is one collection interval, a little under the fifteen seconds Prometheus scrapes with by default, so every scrape gets a measurement of its own while a dashboard opened next to it reads the number that scrape already paid for. 'PT0S' switches the holding off and every collection measures.",
-      "defaultValue": "10s"
+      "description": "How long the measurement of a gauge which has to ask somebody is reused before it is taken again. Ten seconds is one collection interval, a little under the fifteen seconds Prometheus scrapes with by default, so every scrape gets a measurement of its own while a dashboard opened next to it reads the number that scrape already paid for. 'PT0S' switches the holding off and every collection measures. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "PT10S"
     },
     {
       "name": "vanillabp.transactions.unguarded-aggregate-writes",
@@ -246,14 +246,14 @@
     {
       "name": "vanillabp.workflow-adapter-cache.time-to-live",
       "type": "java.time.Duration",
-      "description": "How long the remembered adapter of a running workflow stays valid. A workflow migrated to another BPMS behind VanillaBP's back is found again after this period at the latest.",
-      "defaultValue": "1h"
+      "description": "How long the remembered adapter of a running workflow stays valid. A workflow migrated to another BPMS behind VanillaBP's back is found again after this period at the latest. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "PT1H"
     },
     {
       "name": "vanillabp.workflow-adapter-cache.ended-time-to-live",
       "type": "java.time.Duration",
-      "description": "How long the cache remembers that a workflow has ended. Shorter than the entry of a running one: what an ended workflow saves is the probing of a late call, and nothing about it changes any more.",
-      "defaultValue": "5m"
+      "description": "How long the cache remembers that a workflow has ended. Shorter than the entry of a running one: what an ended workflow saves is the probing of a late call, and nothing about it changes any more. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "PT5M"
     },
     {
       "name": "vanillabp.workflow-adapter-cache.release-on-workflow-end",

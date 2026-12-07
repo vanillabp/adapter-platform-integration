@@ -2136,7 +2136,7 @@ public class MigrationAdapterProperties extends AdaptersConfigurationProperties 
         "the section of the whole application",
         List
             .of(
-                "%s: 7d".formatted(DeliveryProperties.RETENTION_PROPERTY),
+                "%s: P7D".formatted(DeliveryProperties.RETENTION_PROPERTY),
                 "%s: %s".formatted(
                     DeliveryProperties.WORKFLOW_START_RETENTION_PROPERTY,
                     DeliveryProperties.DEFAULT_WORKFLOW_START_RETENTION_ISO),
@@ -2342,11 +2342,11 @@ public class MigrationAdapterProperties extends AdaptersConfigurationProperties 
         misplaced,
         "the message it is meant for, or to the workflow or its workflow module",
         List.of(
-            "%s.workflow-modules.<workflow-module>.workflows.<bpmn-process-id>.messages.<message-name>.message-time-to-live: 10m"
+            "%s.workflow-modules.<workflow-module>.workflows.<bpmn-process-id>.messages.<message-name>.message-time-to-live: PT10M"
                 .formatted(PREFIX),
-            "%s.workflow-modules.<workflow-module>.workflows.<bpmn-process-id>.message-time-to-live: 10m"
+            "%s.workflow-modules.<workflow-module>.workflows.<bpmn-process-id>.message-time-to-live: PT10M"
                 .formatted(PREFIX),
-            "%s.workflow-modules.<workflow-module>.message-time-to-live: 10m".formatted(PREFIX)),
+            "%s.workflow-modules.<workflow-module>.message-time-to-live: PT10M".formatted(PREFIX)),
         """
             How long a message waits for a workflow means the same on every BPMS, so the key \
             names no adapter. How long it may wait depends on the business of the workflows, \
@@ -2711,7 +2711,7 @@ public class MigrationAdapterProperties extends AdaptersConfigurationProperties 
             A negative maximum age was configured for open tasks:
               %s
             The value says how long a task may wait for its asynchronous completion before VanillaBP \
-            reports it, so it has to be positive - the default is %s. Use '0' to switch the report off \
+            reports it, so it has to be positive - the default is %s. Use 'PT0S' to switch the report off \
             for that scope."""
             .formatted(
                 String.join("\n  ", offenders),

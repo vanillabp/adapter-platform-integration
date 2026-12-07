@@ -1,6 +1,5 @@
 package io.vanillabp.integration.runtime.config;
 
-import java.time.Duration;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +22,12 @@ import io.vanillabp.integration.adapter.migration.config.OutfadedVersionsInUsePo
  * only to the static-init and runtime configuration. The build-time configuration does not
  * see them. Also, it must be possible to override VanillaBP configuration (e.g. adapter
  * endpoints) per environment.
+ * <p>
+ * A key which holds a time is bound as text, not as a {@code java.time.Duration}. SmallRye
+ * would read <code>1500</code> as seconds and accept short forms such as <code>5s</code>,
+ * while Spring Boot reads <code>1500</code> as milliseconds. So the text goes to
+ * {@link TimesWrittenAsIsoDurations}, which accepts an ISO-8601 duration only, such as
+ * <code>PT10S</code>, and the mapper converts it afterwards.
  */
 @StaticInitSafe
 @ConfigRoot(phase = ConfigPhase.RUN_TIME)
@@ -93,7 +98,7 @@ public interface QuarkusMigrationAdapterProperties {
    *
    * @return The time-to-live written for the whole application
    */
-  Optional<Duration> messageTimeToLive();
+  Optional<String> messageTimeToLive();
 
   /**
    * Whether something other than this application serves the tasks which this level covers
@@ -312,7 +317,7 @@ public interface QuarkusMigrationAdapterProperties {
      *
      * @return The time-to-live written in this adapter section
      */
-    Optional<Duration> messageTimeToLive();
+    Optional<String> messageTimeToLive();
 
     /**
      * The settings of an extension FOR THIS ADAPTER, keyed by extension id. An extension is
@@ -423,7 +428,7 @@ public interface QuarkusMigrationAdapterProperties {
      *
      * @return The time-to-live written in this adapter section
      */
-    Optional<Duration> messageTimeToLive();
+    Optional<String> messageTimeToLive();
 
     /**
      * The settings of an extension FOR THIS ADAPTER, keyed by extension id. An extension is
@@ -451,7 +456,7 @@ public interface QuarkusMigrationAdapterProperties {
      * @return The poll interval
      */
     @WithDefault("PT10S")
-    Duration pollInterval();
+    String pollInterval();
 
     /**
      * The time until the FIRST retry after a failed dispatch. Every further attempt doubles
@@ -460,7 +465,7 @@ public interface QuarkusMigrationAdapterProperties {
      * @return The retry backoff
      */
     @WithDefault("PT30S")
-    Duration attemptFrequency();
+    String attemptFrequency();
 
     /**
      * The longest time which the growing backoff reaches. So a BPMS which comes back is
@@ -469,7 +474,7 @@ public interface QuarkusMigrationAdapterProperties {
      * @return The cap of the retry backoff
      */
     @WithDefault("PT5M")
-    Duration maxAttemptFrequency();
+    String maxAttemptFrequency();
 
     /**
      * After how many failed attempts an entry is blocked and not retried any more. With the
@@ -491,7 +496,7 @@ public interface QuarkusMigrationAdapterProperties {
      *
      * @return How long an entry may wait for its BPMS, empty for the time the attempts take
      */
-    Optional<Duration> waitForVisibilityAtMost();
+    Optional<String> waitForVisibilityAtMost();
 
     /**
      * How many entries the JDBC outbox dispatches at the same time. The workflow aggregate
@@ -522,7 +527,7 @@ public interface QuarkusMigrationAdapterProperties {
      * @return The retention period of DONE entries
      */
     @WithDefault("P7D")
-    Duration retention();
+    String retention();
 
     /**
      * When the outbox does its housekeeping, and in which time zone.
@@ -732,7 +737,7 @@ public interface QuarkusMigrationAdapterProperties {
      * @return The time-to-live of an entry
      */
     @WithDefault("PT1H")
-    Duration timeToLive();
+    String timeToLive();
 
     /**
      * How long the entry of a workflow which ENDED is kept. It is much shorter than
@@ -741,7 +746,7 @@ public interface QuarkusMigrationAdapterProperties {
      * @return The time-to-live of the entry of an ended workflow
      */
     @WithDefault("PT5M")
-    Duration endedTimeToLive();
+    String endedTimeToLive();
 
     /**
      * Whether the end of a workflow is reported for this cache. Then an ended workflow lets
@@ -770,7 +775,7 @@ public interface QuarkusMigrationAdapterProperties {
      * @return The duration one measurement is held for
      */
     @WithDefault("PT10S")
-    Duration gaugeCache();
+    String gaugeCache();
 
   }
 
@@ -840,7 +845,7 @@ public interface QuarkusMigrationAdapterProperties {
      *
      * @return The time-to-live of this workflow module
      */
-    Optional<Duration> messageTimeToLive();
+    Optional<String> messageTimeToLive();
 
     /**
      * Whether something other than this application serves the tasks which this level covers
@@ -941,7 +946,7 @@ public interface QuarkusMigrationAdapterProperties {
      * @return The setting, an empty Optional meaning "whatever the next less specific
      *         level says"
      */
-    Optional<Duration> maxTaskAge();
+    Optional<String> maxTaskAge();
 
     /**
      * Whether a delivery looks at the other tasks which VanillaBP believes are open in the
@@ -971,7 +976,7 @@ public interface QuarkusMigrationAdapterProperties {
      *
      * @return The setting, an empty Optional meaning "whatever the outbox retention says"
      */
-    Optional<Duration> retention();
+    Optional<String> retention();
 
     /**
      * How long the row about a started workflow is kept, counted from the start. It is read
@@ -981,7 +986,7 @@ public interface QuarkusMigrationAdapterProperties {
      *
      * @return The setting, an empty Optional meaning "thirty days"
      */
-    Optional<Duration> workflowStartRetention();
+    Optional<String> workflowStartRetention();
 
     /**
      * Whether that row is kept after its period while the workflow aggregate it names still
@@ -1093,7 +1098,7 @@ public interface QuarkusMigrationAdapterProperties {
      *
      * @return The time-to-live of this workflow
      */
-    Optional<Duration> messageTimeToLive();
+    Optional<String> messageTimeToLive();
 
     /**
      * Whether something other than this application serves the tasks which this level covers
@@ -1163,7 +1168,7 @@ public interface QuarkusMigrationAdapterProperties {
      *
      * @return The time-to-live written at this task
      */
-    Optional<Duration> messageTimeToLive();
+    Optional<String> messageTimeToLive();
 
     /**
      * Whether something other than this application serves the tasks which this level covers
@@ -1201,7 +1206,7 @@ public interface QuarkusMigrationAdapterProperties {
      *
      * @return The time-to-live of this message
      */
-    Optional<Duration> messageTimeToLive();
+    Optional<String> messageTimeToLive();
 
     /**
      * Refused here on purpose. The time-to-live of a message carries no adapter ID. This
@@ -1225,7 +1230,7 @@ public interface QuarkusMigrationAdapterProperties {
      *
      * @return The time-to-live written here
      */
-    Optional<Duration> messageTimeToLive();
+    Optional<String> messageTimeToLive();
 
   }
 

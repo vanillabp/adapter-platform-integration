@@ -1,15 +1,20 @@
 package io.vanillabp.integration.runtime.config;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
+import org.eclipse.microprofile.config.ConfigProvider;
+
+import io.smallrye.config.SmallRyeConfig;
 import io.vanillabp.integration.adapter.migration.config.AdapterConfigProperties;
 import io.vanillabp.integration.adapter.migration.config.AdapterProperties;
 import io.vanillabp.integration.adapter.migration.config.DeliveryProperties;
 import io.vanillabp.integration.adapter.migration.config.ElectionProperties;
+import io.vanillabp.integration.adapter.migration.config.IsoDuration;
 import io.vanillabp.integration.adapter.migration.config.MessageAdapterProperties;
 import io.vanillabp.integration.adapter.migration.config.MetricsProperties;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
@@ -23,7 +28,9 @@ import io.vanillabp.integration.adapter.migration.config.WorkflowModuleAdapterPr
 /**
  * Copies the Quarkus {@code @ConfigMapping} interface onto the core model, which does not
  * depend on a platform. It only copies. It does no checks and sets no defaults. Both happen
- * in the core ({@code validateProperties()} and {@code normalize()}).
+ * in the core ({@code validateProperties()} and {@code normalize()}). The one conversion it
+ * does is from text to a duration, for the keys which hold a time. SmallRye binds them as text,
+ * and {@link TimesWrittenAsIsoDurations} checked them before.
  * <p>
  * MapStruct used to generate this class. Now it is written by hand. The annotation pulled
  * {@code org.mapstruct:mapstruct} onto the compile classpath of every application which uses
@@ -92,7 +99,7 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     core.allowFullSyncWithBpms(unwrap(properties.allowFullSyncWithBpms()));
     core.acceptExpressionsInTheModel(unwrap(properties.acceptExpressionsInTheModel()));
     core.declaredTaskParams(unwrapListOrNull(properties.declaredTaskParams()));
-    core.messageTimeToLive(unwrap(properties.messageTimeToLive()));
+    core.messageTimeToLive(duration(unwrap(properties.messageTimeToLive())));
     core.implementedExternally(unwrap(properties.implementedExternally()));
     core.adapters(copyValues(properties.adapters(), this::toCore));
     core.resourcesLocation(unwrap(properties.resourcesLocation()));
@@ -131,16 +138,16 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
 
     final var core = PhaseTwoOutboxProperties.builder();
 
-    core.pollInterval(outboxProperties.pollInterval());
-    core.attemptFrequency(outboxProperties.attemptFrequency());
-    core.maxAttemptFrequency(outboxProperties.maxAttemptFrequency());
+    core.pollInterval(duration(outboxProperties.pollInterval()));
+    core.attemptFrequency(duration(outboxProperties.attemptFrequency()));
+    core.maxAttemptFrequency(duration(outboxProperties.maxAttemptFrequency()));
     core.blockAfterAttempts(outboxProperties.blockAfterAttempts());
-    core.waitForVisibilityAtMost(outboxProperties
+    core.waitForVisibilityAtMost(duration(outboxProperties
         .waitForVisibilityAtMost()
-        .orElse(null));
+        .orElse(null)));
     core.dispatchThreads(outboxProperties.dispatchThreads());
     core.createSchema(outboxProperties.createSchema());
-    core.retention(outboxProperties.retention());
+    core.retention(duration(outboxProperties.retention()));
     core.jdbc(toCore(outboxProperties.jdbc()));
     core.mongo(toCore(outboxProperties.mongo()));
     core.housekeeping(toCore(outboxProperties.housekeeping()));
@@ -253,8 +260,8 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     final var core = WorkflowAdapterCacheProperties.builder();
 
     core.maxEntries(workflowAdapterCacheProperties.maxEntries());
-    core.timeToLive(workflowAdapterCacheProperties.timeToLive());
-    core.endedTimeToLive(workflowAdapterCacheProperties.endedTimeToLive());
+    core.timeToLive(duration(workflowAdapterCacheProperties.timeToLive()));
+    core.endedTimeToLive(duration(workflowAdapterCacheProperties.endedTimeToLive()));
     core.releaseOnWorkflowEnd(workflowAdapterCacheProperties.releaseOnWorkflowEnd());
 
     return core.build();
@@ -329,9 +336,9 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     final var core = DeliveryProperties.builder();
 
     core.releaseOnWorkflowEnd(unwrap(deliveryProperties.releaseOnWorkflowEnd()));
-    core.maxTaskAge(unwrap(deliveryProperties.maxTaskAge()));
-    core.retention(unwrap(deliveryProperties.retention()));
-    core.workflowStartRetention(unwrap(deliveryProperties.workflowStartRetention()));
+    core.maxTaskAge(duration(unwrap(deliveryProperties.maxTaskAge())));
+    core.retention(duration(unwrap(deliveryProperties.retention())));
+    core.workflowStartRetention(duration(unwrap(deliveryProperties.workflowStartRetention())));
     core
         .keepWorkflowStartWhileAggregateExists(
             unwrap(deliveryProperties.keepWorkflowStartWhileAggregateExists()));
@@ -358,7 +365,7 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
 
     final var core = MetricsProperties.builder();
 
-    core.gaugeCache(metricsProperties.gaugeCache());
+    core.gaugeCache(duration(metricsProperties.gaugeCache()));
 
     return core.build();
 
@@ -393,7 +400,7 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     core.deduplicateDeliveries(unwrap(adapterConfiguration.deduplicateDeliveries()));
     core.implementedExternally(unwrap(adapterConfiguration.implementedExternally()));
     core.outfadedVersionsInUse(unwrap(adapterConfiguration.outfadedVersionsInUse()));
-    core.messageTimeToLive(unwrap(adapterConfiguration.messageTimeToLive()));
+    core.messageTimeToLive(duration(unwrap(adapterConfiguration.messageTimeToLive())));
     final var extensions = adapterConfiguration.extensions();
     if (extensions != null) {
       core.extensions(new LinkedHashMap<>(extensions));
@@ -432,7 +439,7 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     core.deduplicateDeliveries(unwrap(adapterProperties.deduplicateDeliveries()));
     core.implementedExternally(unwrap(adapterProperties.implementedExternally()));
     core.outfadedVersionsInUse(unwrap(adapterProperties.outfadedVersionsInUse()));
-    core.messageTimeToLive(unwrap(adapterProperties.messageTimeToLive()));
+    core.messageTimeToLive(duration(unwrap(adapterProperties.messageTimeToLive())));
     final var extensions = adapterProperties.extensions();
     if (extensions != null) {
       core.extensions(new LinkedHashMap<>(extensions));
@@ -464,7 +471,7 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     core.allowFullSyncWithBpms(unwrap(workflowModuleProperties.allowFullSyncWithBpms()));
     core.acceptExpressionsInTheModel(unwrap(workflowModuleProperties.acceptExpressionsInTheModel()));
     core.declaredTaskParams(unwrapListOrNull(workflowModuleProperties.declaredTaskParams()));
-    core.messageTimeToLive(unwrap(workflowModuleProperties.messageTimeToLive()));
+    core.messageTimeToLive(duration(unwrap(workflowModuleProperties.messageTimeToLive())));
     core.implementedExternally(unwrap(workflowModuleProperties.implementedExternally()));
     core.adapters(copyValues(workflowModuleProperties.adapters(), this::toCore));
     core.workflows(copyValues(workflowModuleProperties.workflows(), this::toCore));
@@ -505,7 +512,7 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     core.concurrentBranchesReviewed(unwrap(workflowProperties.concurrentBranchesReviewed()));
     core.declaredAggregateValues(unwrapListOrEmpty(workflowProperties.declaredAggregateValues()));
     core.declaredTaskParams(unwrapListOrNull(workflowProperties.declaredTaskParams()));
-    core.messageTimeToLive(unwrap(workflowProperties.messageTimeToLive()));
+    core.messageTimeToLive(duration(unwrap(workflowProperties.messageTimeToLive())));
     core.implementedExternally(unwrap(workflowProperties.implementedExternally()));
     core.adapters(copyValues(workflowProperties.adapters(), this::toCore));
     core.tasks(copyValues(workflowProperties.tasks(), this::toCore));
@@ -539,7 +546,7 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     final var core = TaskAdapterProperties.builder();
 
     core.declaredTaskParams(unwrapListOrNull(taskProperties.declaredTaskParams()));
-    core.messageTimeToLive(unwrap(taskProperties.messageTimeToLive()));
+    core.messageTimeToLive(duration(unwrap(taskProperties.messageTimeToLive())));
     core.implementedExternally(unwrap(taskProperties.implementedExternally()));
     core.adapters(copyValues(taskProperties.adapters(), this::toCore));
     final var extensions = taskProperties.extensions();
@@ -568,7 +575,7 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     }
 
     final var core = new MessageAdapterProperties();
-    core.setMessageTimeToLive(unwrap(messageProperties.messageTimeToLive()));
+    core.setMessageTimeToLive(duration(unwrap(messageProperties.messageTimeToLive())));
     final var adapters = copyValues(messageProperties.adapters(), this::toCore);
     if (adapters != null) {
       core.setAdapters(adapters);
@@ -593,7 +600,7 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     }
 
     final var core = new MessageAdapterProperties.MessageSettings();
-    core.setMessageTimeToLive(unwrap(messageAdapterProperties.messageTimeToLive()));
+    core.setMessageTimeToLive(duration(unwrap(messageAdapterProperties.messageTimeToLive())));
     return core;
 
   }
@@ -640,6 +647,28 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
       final Optional<T> value) {
 
     return value.orElse(null);
+
+  }
+
+  /**
+   * Reads a time which SmallRye bound as text. SmallRye would convert a duration itself and
+   * read <code>1500</code> as seconds, which Spring Boot reads as milliseconds. So the mapping
+   * holds the text, and {@link TimesWrittenAsIsoDurations} checked it before. A store copies
+   * its own section before that check runs. If such a text is no ISO-8601 duration, the check
+   * runs here for the whole tree, so the start ends with the same message.
+   */
+  private static Duration duration(
+      final String text) {
+
+    try {
+      return IsoDuration.parse(text);
+    } catch (IllegalArgumentException e) {
+      TimesWrittenAsIsoDurations.check(ConfigProvider
+          .getConfig()
+          .unwrap(SmallRyeConfig.class)
+          .getConfigMapping(QuarkusMigrationAdapterProperties.class));
+      throw e;
+    }
 
   }
 

@@ -126,6 +126,10 @@ public class QuarkusMigrationAdapterTransformer {
               .formatted(extensionsWithoutCapability));
     }
 
+    // SmallRye bound the keys which hold a time as text. A value which is no ISO-8601
+    // duration ends the start here, before the copy reads it.
+    TimesWrittenAsIsoDurations.check(properties);
+
     // Only copy the values onto the core model. No checks, no defaults.
     final var result = QuarkusMigrationAdapterPropertiesMapper.INSTANCE.toCore(properties);
 

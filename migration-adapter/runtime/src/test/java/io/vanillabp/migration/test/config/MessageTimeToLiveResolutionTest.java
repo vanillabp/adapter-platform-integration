@@ -100,9 +100,9 @@ public class MessageTimeToLiveResolutionTest {
         The message time-to-live is read without an adapter ID, at the message, at the workflow and at the workflow module, but it is configured at:
           %s
         Move each of them to the message it is meant for, or to the workflow or its workflow module:
-          vanillabp.workflow-modules.<workflow-module>.workflows.<bpmn-process-id>.messages.<message-name>.message-time-to-live: 10m
-          vanillabp.workflow-modules.<workflow-module>.workflows.<bpmn-process-id>.message-time-to-live: 10m
-          vanillabp.workflow-modules.<workflow-module>.message-time-to-live: 10m
+          vanillabp.workflow-modules.<workflow-module>.workflows.<bpmn-process-id>.messages.<message-name>.message-time-to-live: PT10M
+          vanillabp.workflow-modules.<workflow-module>.workflows.<bpmn-process-id>.message-time-to-live: PT10M
+          vanillabp.workflow-modules.<workflow-module>.message-time-to-live: PT10M
         How long a message waits for a workflow means the same on every BPMS, so the key names no adapter. How long it may wait depends on the business of the workflows, so the widest level is the workflow module. A message is correlated to a workflow, not to a task. A receive task waits for a message as well, and its time-to-live is read under the name of that message."""
         .formatted(misplacedKey);
 

@@ -15,9 +15,6 @@ name: Weekly load run
 # one of its own repository (the Camunda 8 adapter found that out for its line table). So the
 # push uses VANILLABP_USER_NAME and VANILLABP_USER_TOKEN, like the wiki workflow there does.
 "on":
-  schedule:
-    # Monday night, when no release is built
-    - cron: "17 2 * * 1"
   workflow_dispatch:
     inputs:
       baseline:

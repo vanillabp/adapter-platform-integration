@@ -49,6 +49,7 @@ import io.vanillabp.integration.adapter.spi.NameClashAvoidanceSupport;
 import io.vanillabp.integration.adapter.spi.PreCommitRegistrar;
 import io.vanillabp.integration.adapter.spi.WorkflowAggregateSync;
 import io.vanillabp.integration.config.EmptySections;
+import io.vanillabp.integration.config.TimesWrittenAsIsoDurations;
 import io.vanillabp.integration.config.UnreadKeysCheck;
 import io.vanillabp.integration.config.VanillaBpConfigurationProperties;
 import io.vanillabp.integration.delivery.TaskDeliveryLogStartup;
@@ -123,6 +124,23 @@ public class SpringBootMigrationAdapterAutoConfiguration {
   }
 
   /**
+   * Reads the keys of the core model which hold a time as text, so Spring Boot's conversion
+   * never accepts <code>1500</code> or <code>5s</code> for them. Only an ISO-8601 duration is
+   * bound. It is static, so Spring Boot can use it before this configuration class exists.
+   *
+   * @param environment Where the values of the keys are found
+   * @return The check, which is also the advisor of the binding
+   * @see TimesWrittenAsIsoDurations
+   */
+  @Bean
+  public static TimesWrittenAsIsoDurations vanillaBpTimesWrittenAsIsoDurations(
+      final Environment environment) {
+
+    return new TimesWrittenAsIsoDurations(environment);
+
+  }
+
+  /**
    * Ends the start for a key below <code>vanillabp</code> which nothing reads. It writes down
    * the keys which the binding of every {@code @ConfigurationProperties} class below
    * <code>vanillabp</code> takes over: the core properties and the overlay classes of adapters
@@ -183,6 +201,7 @@ public class SpringBootMigrationAdapterAutoConfiguration {
    *          <code>&#64;SpringBootApplication</code> class. That root decides whether a
    *          workflow module IS the application or is shipped as its own artifact. And
    *          that decides where its BPMN files are read from
+   * @param timesWrittenAsIsoDurations What the binding found about the keys which hold a time
    * @return The validated properties bean
    */
   @Bean(BEANNAME_MIGRATIONADAPERPROPERTIES)
@@ -192,7 +211,12 @@ public class SpringBootMigrationAdapterAutoConfiguration {
       final Environment environment,
       final WorkflowModules allWorkflowModules,
       final ObjectProvider<AdapterConfigurationBase> adapterConfigurations,
-      final ApplicationContext applicationContext) {
+      final ApplicationContext applicationContext,
+      final ObjectProvider<TimesWrittenAsIsoDurations> timesWrittenAsIsoDurations) {
+
+    // a time which is no ISO-8601 duration was not bound, and the core model holds its default
+    // instead. So it is reported before anything reads the model
+    timesWrittenAsIsoDurations.ifAvailable(TimesWrittenAsIsoDurations::check);
 
     // ObjectProvider, not a required List. Without any adapter on the classpath, the bean
     // creation still runs, and the guiding message about a missing adapter can really be

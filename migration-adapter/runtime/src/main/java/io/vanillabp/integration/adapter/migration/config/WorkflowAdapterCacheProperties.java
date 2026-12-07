@@ -157,7 +157,7 @@ public class WorkflowAdapterCacheProperties {
     if ((timeToLive == null) || timeToLive.isZero() || timeToLive.isNegative()) {
       throw new IllegalStateException(
           """
-              The property '%s' is '%s' but has to be a positive duration (e.g. 'PT1H' or '30m')! \
+              The property '%s' is '%s' but has to be a positive duration (e.g. 'PT1H' or 'PT30M')! \
               An entry which expires immediately would turn every election into a full probing walk. \
               Remove the property to use the default of %s."""
               .formatted(TIME_TO_LIVE_PROPERTY, timeToLive, DEFAULT_TIME_TO_LIVE));
@@ -166,7 +166,7 @@ public class WorkflowAdapterCacheProperties {
     if ((endedTimeToLive == null) || endedTimeToLive.isZero() || endedTimeToLive.isNegative()) {
       throw new IllegalStateException(
           """
-              The property '%s' is '%s' but has to be a positive duration (e.g. 'PT5M' or '30s')! \
+              The property '%s' is '%s' but has to be a positive duration (e.g. 'PT5M' or 'PT30S')! \
               It is how long the entry of a workflow which ended is kept, and an entry expiring \
               immediately turns an operation arriving after the end into a walk over all adapters. \
               Remove the property to use the default of %s."""
