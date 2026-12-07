@@ -28,6 +28,12 @@ import io.vanillabp.integration.adapter.migration.config.OutfadedVersionsInUsePo
  * while Spring Boot reads <code>1500</code> as milliseconds. So the text goes to
  * {@link TimesWrittenAsIsoDurations}, which accepts an ISO-8601 duration only, such as
  * <code>PT10S</code>, and the mapper converts it afterwards.
+ * <p>
+ * Such a key has no <code>@WithDefault</code>. SmallRye drops an empty value, and with a
+ * default it would end the start with a message of its own, in other words than Spring Boot's.
+ * So the key is optional, the core model holds the default, and
+ * {@link TimesWrittenAsIsoDurations} refuses an empty value in the same words as on Spring
+ * Boot (see decision 156 in the repository's DECISIONS.md).
  */
 @StaticInitSafe
 @ConfigRoot(phase = ConfigPhase.RUN_TIME)
@@ -453,28 +459,25 @@ public interface QuarkusMigrationAdapterProperties {
      * committed but not processed. Polling is needed for crash recovery and retries. Right
      * after a commit, the entry is dispatched at once, whatever this delay is.
      *
-     * @return The poll interval
+     * @return The poll interval, empty for the default <code>PT10S</code>
      */
-    @WithDefault("PT10S")
-    String pollInterval();
+    Optional<String> pollInterval();
 
     /**
      * The time until the FIRST retry after a failed dispatch. Every further attempt doubles
      * it until it reaches <code>max-attempt-frequency</code>.
      *
-     * @return The retry backoff
+     * @return The retry backoff, empty for the default <code>PT30S</code>
      */
-    @WithDefault("PT30S")
-    String attemptFrequency();
+    Optional<String> attemptFrequency();
 
     /**
      * The longest time which the growing backoff reaches. So a BPMS which comes back is
      * noticed within this time, however long it was away.
      *
-     * @return The cap of the retry backoff
+     * @return The cap of the retry backoff, empty for the default <code>PT5M</code>
      */
-    @WithDefault("PT5M")
-    String maxAttemptFrequency();
+    Optional<String> maxAttemptFrequency();
 
     /**
      * After how many failed attempts an entry is blocked and not retried any more. With the
@@ -524,10 +527,9 @@ public interface QuarkusMigrationAdapterProperties {
      * they are deleted in the background. Kept entries hold the deduplication window of the
      * idempotency contract open after the dispatch.
      *
-     * @return The retention period of DONE entries
+     * @return The retention period of DONE entries, empty for the default <code>P7D</code>
      */
-    @WithDefault("P7D")
-    String retention();
+    Optional<String> retention();
 
     /**
      * When the outbox does its housekeeping, and in which time zone.
@@ -734,19 +736,18 @@ public interface QuarkusMigrationAdapterProperties {
     /**
      * How long an entry is kept, counted from the moment it was stored.
      *
-     * @return The time-to-live of an entry
+     * @return The time-to-live of an entry, empty for the default <code>PT1H</code>
      */
-    @WithDefault("PT1H")
-    String timeToLive();
+    Optional<String> timeToLive();
 
     /**
      * How long the entry of a workflow which ENDED is kept. It is much shorter than
      * {@link #timeToLive()}, because such an entry cannot become useful again.
      *
-     * @return The time-to-live of the entry of an ended workflow
+     * @return The time-to-live of the entry of an ended workflow, empty for the default
+     *         <code>PT5M</code>
      */
-    @WithDefault("PT5M")
-    String endedTimeToLive();
+    Optional<String> endedTimeToLive();
 
     /**
      * Whether the end of a workflow is reported for this cache. Then an ended workflow lets
@@ -772,10 +773,9 @@ public interface QuarkusMigrationAdapterProperties {
      * again. Ten seconds is one collection interval, a little under the default scrape of
      * Prometheus. <code>PT0S</code> measures on every collection.
      *
-     * @return The duration one measurement is held for
+     * @return The duration one measurement is held for, empty for the default <code>PT10S</code>
      */
-    @WithDefault("PT10S")
-    String gaugeCache();
+    Optional<String> gaugeCache();
 
   }
 

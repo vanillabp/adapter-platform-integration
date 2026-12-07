@@ -25,6 +25,13 @@ import java.util.regex.Pattern;
  * keys of the platform ({@link TimeKeys}), and an adapter or an extension may use it for keys
  * of its own, so that every key of VanillaBP answers in the same words. See decision 156 in
  * the repository's DECISIONS.md.
+ * <p>
+ * Copies of this class live in vanillabp/business-cockpit:
+ * io.vanillabp.cockpit.support.configuration.IsoDuration (support/core) and
+ * io.vanillabp.cockpit.extension.config.IsoDuration (extensions-commons/core). Keep the
+ * messages the same in all three. The camunda7-adapter writes the same messages with code of
+ * its own, in Camunda7JobExecutorSettings and Camunda7HistoryTimeToLive. Whoever changes a
+ * message here changes it there too.
  */
 public final class IsoDuration {
 
@@ -71,13 +78,39 @@ public final class IsoDuration {
       final String text,
       final Lowest lowest) {
 
+    return whatIsWrongWith(key, text, lowest, null);
+
+  }
+
+  /**
+   * Says what is wrong with the value of a key which holds a time, and names the default in the
+   * message about an empty value.
+   * <p>
+   * An empty value is refused on every platform. Spring Boot hands it over as an empty text,
+   * while SmallRye drops it and the default would win without a word. So a developer who
+   * cleared a value to switch something off would get the default instead, and on Spring Boot
+   * the start would end. The message tells them to remove the key, and which value they then
+   * get.
+   *
+   * @param key The full name of the key, as the developer writes it
+   * @param text The value as it was written, before any conversion
+   * @param lowest What the key accepts at its lower end
+   * @param theDefault The value the key has when it is not written, or <code>null</code> if the
+   *          key has no fixed default, for example because it takes the value of a wider level
+   * @return A sentence which names the key and says what to write instead, empty if the value
+   *         is fine
+   */
+  public static Optional<String> whatIsWrongWith(
+      final String key,
+      final String text,
+      final Lowest lowest,
+      final Duration theDefault) {
+
     final var value = text == null
         ? ""
         : text.trim();
     if (value.isEmpty()) {
-      return Optional
-          .of("'%s' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default."
-              .formatted(key));
+      return Optional.of(isEmpty(key, theDefault));
     }
     if (NUMBER_WITHOUT_A_UNIT
         .matcher(value)
@@ -181,6 +214,44 @@ public final class IsoDuration {
                 .distinct()
                 .sorted()
                 .toList())));
+
+  }
+
+  /**
+   * The message about an empty value. Every platform and every key words it the same way.
+   *
+   * @param key The full name of the key, as the developer writes it
+   * @param theDefault The value the key has when it is not written, or <code>null</code> if the
+   *          key has no fixed default
+   * @return The sentence
+   */
+  public static String isEmpty(
+      final String key,
+      final Duration theDefault) {
+
+    if (theDefault == null) {
+      return "'%s' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key."
+          .formatted(key);
+    }
+    return "'%s' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default '%s'."
+        .formatted(key, written(theDefault));
+
+  }
+
+  /**
+   * The ISO form a developer writes. {@link Duration#toString()} writes days as hours,
+   * <code>PT168H</code>, while a developer writes <code>P7D</code>.
+   *
+   * @param duration The duration to write
+   * @return Whole days as <code>P7D</code>, everything else as {@link Duration#toString()}
+   */
+  public static String written(
+      final Duration duration) {
+
+    if (!duration.isZero() && (duration.toSeconds() % 86_400 == 0) && (duration.getNano() == 0)) {
+      return "P%dD".formatted(duration.toDays());
+    }
+    return duration.toString();
 
   }
 

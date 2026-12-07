@@ -6233,3 +6233,35 @@ is why a patch release may do it.
 - tests: `IsoDurationTest` (core), `AKeyWhichHoldsATimeTakesAnIsoDurationTest` (Spring Boot),
   `TimesNotWrittenAsIsoDurationsEndTheStartTest` and `TimesWrittenAsIsoDurationsAreReadTest` (Quarkus)
 
+**Addendum: an empty value is refused on both platforms, and the message names the default.**
+
+Added on 2026-12-07, before the patch release 2.0.1. Everything above stays.
+
+An empty value of a key which holds a time ended the start on Spring Boot, because the bind handler
+sees the empty text. On Quarkus it did not. SmallRye drops an empty value. For a key with
+`@WithDefault`, SmallRye then ended the start in words of its own (`SRCFG00040 ... is defined as the
+empty String`). For an `Optional<String>` key, the default won without a word. So somebody who
+cleared a value to switch something off got the default on one platform and a refusal on the other.
+
+- An empty value, or one of blanks only, is refused at every key which holds a time, on Spring Boot and
+  on Quarkus, in the same words. Where the key has a fixed default, the message names it: "'%s' is
+  empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'PT10S'."
+  Where it has none, because it takes the value of a wider level or leaves it to the adapter, it ends
+  with "or remove the key." `TimeKeys` holds the defaults by full key, read from the core model. The
+  delivery keys of a workflow module, a workflow or a task, `vanillabp.delivery.retention`,
+  `wait-for-visibility-at-most` and `message-time-to-live` have none.
+- On Quarkus, the seven keys which had a `@WithDefault` (the poll interval, both attempt frequencies
+  and the retention of the outbox, both lifetimes of the election cache, and `gauge-cache`) are
+  `Optional<String>` now. An empty Optional leaves the default of the core's builder in place, so the
+  default is written once.
+- For a key whose Optional is empty, the Quarkus check asks the configuration for the value as it was
+  written, `getConfigValue(key).getRawValue()`. It is the empty text for an empty value in a
+  properties file, for `""` or `''` in YAML and for an empty environment variable, and `null` for a key
+  nobody wrote. A YAML key without any value (`key:`) is no value to SmallRye at all, so Quarkus
+  cannot see it and treats it as not written.
+- `IsoDuration.whatIsWrongWith` takes the default as a fourth argument. The form with three arguments
+  passes none.
+
+Tests: `IsoDurationTest` (core), `AKeyWhichHoldsATimeTakesAnIsoDurationTest#anEmptyTimeEndsTheStart`
+(Spring Boot), `QuarkusEmptyTimesAreRefusedTest` and `EmptyTimesEndTheStartTest` (Quarkus).
+

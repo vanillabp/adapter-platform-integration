@@ -534,14 +534,14 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
   }
 
   private record OutboxProperties(
-                                  String pollInterval,
-                                  String attemptFrequency,
-                                  String maxAttemptFrequency,
+                                  Optional<String> pollInterval,
+                                  Optional<String> attemptFrequency,
+                                  Optional<String> maxAttemptFrequency,
                                   int blockAfterAttempts,
                                   Optional<String> waitForVisibilityAtMost,
                                   int dispatchThreads,
                                   boolean createSchema,
-                                  String retention,
+                                  Optional<String> retention,
                                   QuarkusMigrationAdapterProperties.HousekeepingProperties housekeeping,
                                   QuarkusMigrationAdapterProperties.JdbcOutboxProperties jdbc,
                                   QuarkusMigrationAdapterProperties.MongoOutboxProperties mongo) implements QuarkusMigrationAdapterProperties.PhaseTwoOutboxProperties {
@@ -549,13 +549,13 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
 
   private record WorkflowAdapterCacheProperties(
                                                 int maxEntries,
-                                                String timeToLive,
-                                                String endedTimeToLive,
+                                                Optional<String> timeToLive,
+                                                Optional<String> endedTimeToLive,
                                                 boolean releaseOnWorkflowEnd) implements QuarkusMigrationAdapterProperties.WorkflowAdapterCacheProperties {
   }
 
   private record MetricsProperties(
-                                   String gaugeCache) implements QuarkusMigrationAdapterProperties.MetricsProperties {
+                                   Optional<String> gaugeCache) implements QuarkusMigrationAdapterProperties.MetricsProperties {
   }
 
   private record Properties(
@@ -751,25 +751,31 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
                                                                                                                     .of(false), Optional
                                                                                                                         .empty(), Optional
                                                                                                                             .empty())))))))), new OutboxProperties(
-                                                                                                                                "PT1S", "PT2S", "PT20S", 3, Optional
-                                                                                                                                    .of("PT2H"), 2, false, "P1D", new HousekeepingProperties(
-                                                                                                                                        java.time.LocalTime
-                                                                                                                                            .of(
-                                                                                                                                                1,
-                                                                                                                                                30), java.time.LocalTime
-                                                                                                                                                    .of(
-                                                                                                                                                        2,
-                                                                                                                                                        45), Optional
-                                                                                                                                                            .of("Europe/Vienna")), new JdbcOutboxProperties(false, Optional
-                                                                                                                                                                .of("HOT_OUTBOX"), Optional
+                                                                                                                                Optional
+                                                                                                                                    .of("PT1S"), Optional
+                                                                                                                                        .of("PT2S"), Optional
+                                                                                                                                            .of("PT20S"), 3, Optional
+                                                                                                                                                .of("PT2H"), 2, false, Optional
+                                                                                                                                                    .of("P1D"), new HousekeepingProperties(
+                                                                                                                                                        java.time.LocalTime
+                                                                                                                                                            .of(
+                                                                                                                                                                1,
+                                                                                                                                                                30), java.time.LocalTime
                                                                                                                                                                     .of(
-                                                                                                                                                                        "HOT_PAYLOAD"), Optional
-                                                                                                                                                                            .of("HOT_DELIVERY"), Optional
-                                                                                                                                                                                .of("HOT_HOUSEKEEPING")), new MongoOutboxProperties(
-                                                                                                                                                                                    false, "hot-outbox", Optional
-                                                                                                                                                                                        .of(
-                                                                                                                                                                                            "hot-payloads"), "hot-deliveries", "hot-housekeeping")), new WorkflowAdapterCacheProperties(
-                                                                                                                                                                                                50_000, "PT30M", "PT2M", true));
+                                                                                                                                                                        2,
+                                                                                                                                                                        45), Optional
+                                                                                                                                                                            .of("Europe/Vienna")), new JdbcOutboxProperties(false, Optional
+                                                                                                                                                                                .of("HOT_OUTBOX"), Optional
+                                                                                                                                                                                    .of(
+                                                                                                                                                                                        "HOT_PAYLOAD"), Optional
+                                                                                                                                                                                            .of("HOT_DELIVERY"), Optional
+                                                                                                                                                                                                .of("HOT_HOUSEKEEPING")), new MongoOutboxProperties(
+                                                                                                                                                                                                    false, "hot-outbox", Optional
+                                                                                                                                                                                                        .of(
+                                                                                                                                                                                                            "hot-payloads"), "hot-deliveries", "hot-housekeeping")), new WorkflowAdapterCacheProperties(
+                                                                                                                                                                                                                50_000, Optional
+                                                                                                                                                                                                                    .of("PT30M"), Optional
+                                                                                                                                                                                                                        .of("PT2M"), true));
 
     final var core = QuarkusMigrationAdapterPropertiesMapper.INSTANCE.toCore(properties);
 
@@ -846,7 +852,7 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
   }
 
   @Test
-  @DisplayName("The interface's @WithDefault election-cache values equal the core defaults")
+  @DisplayName("Without a key, the election-cache values are the core defaults")
   public void workflowAdapterCacheDefaultsMatchCoreDefaults() {
 
     final var config = new SmallRyeConfigBuilder()
@@ -866,7 +872,7 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
   }
 
   @Test
-  @DisplayName("The interface's @WithDefault gauge-cache equals the core default")
+  @DisplayName("Without a key, the gauge-cache is the core default")
   public void metricsDefaultsMatchCoreDefaults() {
 
     final var config = new SmallRyeConfigBuilder()
@@ -889,7 +895,7 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
 
     final var properties = new Properties(
         Optional.empty(), Optional.empty(), Map.of(), Map
-            .of(), null, null, null, null, new MetricsProperties("PT30S"));
+            .of(), null, null, null, null, new MetricsProperties(Optional.of("PT30S")));
 
     final var core = QuarkusMigrationAdapterPropertiesMapper.INSTANCE.toCore(properties);
 

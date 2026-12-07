@@ -92,10 +92,25 @@ public class IsoDurationTest {
   @DisplayName("Anything else gets an example, and the edges of an ISO duration are refused")
   public void theRestIsRefusedWithAnExample() {
 
-    assertEquals("'k' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default.",
+    assertEquals("'k' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key.",
         IsoDuration.whatIsWrongWith("k", " ", Lowest.ZERO).orElseThrow());
-    assertEquals("'k' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default.",
+    assertEquals("'k' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key.",
         IsoDuration.whatIsWrongWith("k", null, Lowest.ZERO).orElseThrow());
+    assertEquals(
+        "'k' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'P7D'.",
+        IsoDuration.whatIsWrongWith("k", "", Lowest.ZERO, Duration.ofDays(7)).orElseThrow());
+    assertEquals(
+        "'k' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'PT1H'.",
+        IsoDuration.whatIsWrongWith("k", "", Lowest.ZERO, Duration.ofHours(1)).orElseThrow());
+    assertEquals(
+        "'k' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'PT0S'.",
+        IsoDuration.whatIsWrongWith("k", "", Lowest.ZERO, Duration.ZERO).orElseThrow());
+    assertEquals(
+        "'vanillabp.outbox.poll-interval' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'PT10S'.",
+        TimeKeys.whatIsWrongWith(KEY, "poll-interval", "").orElseThrow());
+    assertEquals(
+        "'vanillabp.workflow-modules.m.delivery.retention' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key.",
+        TimeKeys.whatIsWrongWith("vanillabp.workflow-modules.m.delivery.retention", "retention", "").orElseThrow());
     assertEquals(
         "'k' is '5 seconds', which is no ISO-8601 duration. Write one such as 'PT5S' for five seconds, 'PT5M' for five minutes or 'P1D' for one day.",
         IsoDuration.whatIsWrongWith("k", "5 seconds", Lowest.ZERO).orElseThrow());
