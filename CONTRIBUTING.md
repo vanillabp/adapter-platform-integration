@@ -157,6 +157,12 @@ repository. Reading it needs no login and no token.
 
 Every push to `main` of this repository publishes its own snapshot to the same place.
 
+When the job `publish` of such a push goes red, nothing is published, and every repository which
+builds against the snapshot builds against an older platform than the one on `main`. The workflow
+*Snapshot not published issue* then opens an issue with the label `snapshot-not-published`. It
+names the run, an excerpt of the log and the commit the published snapshot was built from. A further
+red push comments on the same issue, and the next push which publishes closes it.
+
 The workflows publish the same snapshots to GitHub Packages of this repository as well, with the
 profile `publish-snapshots` of the root POM, and only where the Actions variable `VANILLABP_PUBLISH`
 is `true`. The vanillabp organization sets it, a fork does not have it. Once the organization sets
