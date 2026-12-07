@@ -107,6 +107,27 @@ public class AYoungerCallReplacesTheWaitingOneTest {
 
   }
 
+  /**
+   * Counts the waiting entries of the extension's operation for one aggregate, and only
+   * those. Starting the workflow writes an entry of its own for the same aggregate. Whether
+   * that one still waits depends on timing, so it must not be part of the count.
+   *
+   * @param aggregateId The aggregate asked about
+   * @return How many entries of the extension's operation for that aggregate are waiting
+   */
+  private long waitingEntriesOfTheOperation(
+      final Object aggregateId) {
+
+    return outboxTable
+        .entries()
+        .stream()
+        .filter(PhaseTwoOutboxReader.Entry::isWaiting)
+        .filter(entry -> SampleExtension.OPERATION_NAME.equals(entry.operation()))
+        .filter(entry -> aggregateId.toString().equals(entry.aggregateId()))
+        .count();
+
+  }
+
   @Test
   @DisplayName("The store says that it replaces, so an extension which plans replacing calls may start")
   public void theStoreSaysThatItReplaces() {
@@ -232,8 +253,20 @@ public class AYoungerCallReplacesTheWaitingOneTest {
                           payloadOf("{\"amount\":2}"))));
       assertTrue(Boolean.TRUE.equals(scheduled));
 
-      // two entries wait now: the one which is on its way and the one this call became
-      assertTrue(outboxTable.entriesWaiting() >= 2);
+      // two entries of the operation wait now: the one which is on its way, and the one
+      // which this call became. Nothing else is counted. The entry which started the
+      // workflow travels in a lane of its own and may still wait, and a count of every
+      // waiting entry would then pass for the wrong reason
+      assertEquals(
+          2L,
+          waitingEntriesOfTheOperation(aggregate.getId()),
+          () -> "The outbox holds these entries of the aggregate: %s"
+              .formatted(
+                  outboxTable
+                      .entries()
+                      .stream()
+                      .filter(entry -> aggregate.getId().toString().equals(entry.aggregateId()))
+                      .toList()));
     } finally {
       extension.releaseHeldDispatch();
     }
