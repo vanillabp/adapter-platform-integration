@@ -48,7 +48,7 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
      * {@code QuarkusMessageTimeToLiveMappingTest} holds the one which does.
      */
     @Override
-    public Optional<Duration> messageTimeToLive() {
+    public Optional<String> messageTimeToLive() {
 
       return Optional.empty();
 
@@ -113,7 +113,7 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
      * {@code QuarkusMessageTimeToLiveMappingTest} holds the one which does.
      */
     @Override
-    public Optional<Duration> messageTimeToLive() {
+    public Optional<String> messageTimeToLive() {
 
       return Optional.empty();
 
@@ -215,7 +215,7 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
      * {@code QuarkusMessageTimeToLiveMappingTest} holds the one which does.
      */
     @Override
-    public Optional<Duration> messageTimeToLive() {
+    public Optional<String> messageTimeToLive() {
 
       return Optional.empty();
 
@@ -338,7 +338,7 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
      * {@code QuarkusMessageTimeToLiveMappingTest} holds the one which does.
      */
     @Override
-    public Optional<Duration> messageTimeToLive() {
+    public Optional<String> messageTimeToLive() {
 
       return Optional.empty();
 
@@ -450,7 +450,7 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
      * {@code QuarkusMessageTimeToLiveMappingTest} holds the one which does.
      */
     @Override
-    public Optional<Duration> messageTimeToLive() {
+    public Optional<String> messageTimeToLive() {
 
       return Optional.empty();
 
@@ -464,11 +464,11 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
 
   private record DeliveryProperties(
                                     Optional<Boolean> releaseOnWorkflowEnd,
-                                    Optional<Duration> maxTaskAge,
+                                    Optional<String> maxTaskAge,
                                     Optional<Boolean> checkOpenTasksOnDelivery,
                                     Optional<Integer> maxOpenTasksChecked,
-                                    Optional<Duration> retention,
-                                    Optional<Duration> workflowStartRetention,
+                                    Optional<String> retention,
+                                    Optional<String> workflowStartRetention,
                                     Optional<Boolean> keepWorkflowStartWhileAggregateExists) implements QuarkusMigrationAdapterProperties.DeliveryProperties {
 
     /**
@@ -488,7 +488,7 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
      */
     private DeliveryProperties(
         final Optional<Boolean> releaseOnWorkflowEnd,
-        final Optional<Duration> maxTaskAge) {
+        final Optional<String> maxTaskAge) {
 
       this(releaseOnWorkflowEnd, maxTaskAge, Optional.empty());
 
@@ -500,8 +500,8 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
      */
     private DeliveryProperties(
         final Optional<Boolean> releaseOnWorkflowEnd,
-        final Optional<Duration> maxTaskAge,
-        final Optional<Duration> retention) {
+        final Optional<String> maxTaskAge,
+        final Optional<String> retention) {
 
       this(
           releaseOnWorkflowEnd, maxTaskAge, Optional.empty(), Optional.empty(), retention, Optional.empty(), Optional
@@ -534,14 +534,14 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
   }
 
   private record OutboxProperties(
-                                  Duration pollInterval,
-                                  Duration attemptFrequency,
-                                  Duration maxAttemptFrequency,
+                                  String pollInterval,
+                                  String attemptFrequency,
+                                  String maxAttemptFrequency,
                                   int blockAfterAttempts,
-                                  Optional<Duration> waitForVisibilityAtMost,
+                                  Optional<String> waitForVisibilityAtMost,
                                   int dispatchThreads,
                                   boolean createSchema,
-                                  Duration retention,
+                                  String retention,
                                   QuarkusMigrationAdapterProperties.HousekeepingProperties housekeeping,
                                   QuarkusMigrationAdapterProperties.JdbcOutboxProperties jdbc,
                                   QuarkusMigrationAdapterProperties.MongoOutboxProperties mongo) implements QuarkusMigrationAdapterProperties.PhaseTwoOutboxProperties {
@@ -549,13 +549,13 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
 
   private record WorkflowAdapterCacheProperties(
                                                 int maxEntries,
-                                                Duration timeToLive,
-                                                Duration endedTimeToLive,
+                                                String timeToLive,
+                                                String endedTimeToLive,
                                                 boolean releaseOnWorkflowEnd) implements QuarkusMigrationAdapterProperties.WorkflowAdapterCacheProperties {
   }
 
   private record MetricsProperties(
-                                   Duration gaugeCache) implements QuarkusMigrationAdapterProperties.MetricsProperties {
+                                   String gaugeCache) implements QuarkusMigrationAdapterProperties.MetricsProperties {
   }
 
   private record Properties(
@@ -702,7 +702,7 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
      * {@code QuarkusMessageTimeToLiveMappingTest} holds the one which does.
      */
     @Override
-    public Optional<Duration> messageTimeToLive() {
+    public Optional<String> messageTimeToLive() {
 
       return Optional.empty();
 
@@ -751,39 +751,25 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
                                                                                                                     .of(false), Optional
                                                                                                                         .empty(), Optional
                                                                                                                             .empty())))))))), new OutboxProperties(
-                                                                                                                                Duration
-                                                                                                                                    .ofSeconds(
-                                                                                                                                        1), Duration
-                                                                                                                                            .ofSeconds(
-                                                                                                                                                2), Duration
-                                                                                                                                                    .ofSeconds(
-                                                                                                                                                        20), 3, Optional
-                                                                                                                                                            .of(Duration
-                                                                                                                                                                .ofHours(
-                                                                                                                                                                    2)), 2, false, Duration
-                                                                                                                                                                        .ofDays(
-                                                                                                                                                                            1), new HousekeepingProperties(
-                                                                                                                                                                                java.time.LocalTime
-                                                                                                                                                                                    .of(
-                                                                                                                                                                                        1,
-                                                                                                                                                                                        30), java.time.LocalTime
-                                                                                                                                                                                            .of(
-                                                                                                                                                                                                2,
-                                                                                                                                                                                                45), Optional
-                                                                                                                                                                                                    .of("Europe/Vienna")), new JdbcOutboxProperties(false, Optional
-                                                                                                                                                                                                        .of("HOT_OUTBOX"), Optional
-                                                                                                                                                                                                            .of(
-                                                                                                                                                                                                                "HOT_PAYLOAD"), Optional
-                                                                                                                                                                                                                    .of("HOT_DELIVERY"), Optional
-                                                                                                                                                                                                                        .of("HOT_HOUSEKEEPING")), new MongoOutboxProperties(
-                                                                                                                                                                                                                            false, "hot-outbox", Optional
-                                                                                                                                                                                                                                .of(
-                                                                                                                                                                                                                                    "hot-payloads"), "hot-deliveries", "hot-housekeeping")), new WorkflowAdapterCacheProperties(
-                                                                                                                                                                                                                                        50_000, Duration
-                                                                                                                                                                                                                                            .ofMinutes(
-                                                                                                                                                                                                                                                30), Duration
-                                                                                                                                                                                                                                                    .ofMinutes(
-                                                                                                                                                                                                                                                        2), true));
+                                                                                                                                "PT1S", "PT2S", "PT20S", 3, Optional
+                                                                                                                                    .of("PT2H"), 2, false, "P1D", new HousekeepingProperties(
+                                                                                                                                        java.time.LocalTime
+                                                                                                                                            .of(
+                                                                                                                                                1,
+                                                                                                                                                30), java.time.LocalTime
+                                                                                                                                                    .of(
+                                                                                                                                                        2,
+                                                                                                                                                        45), Optional
+                                                                                                                                                            .of("Europe/Vienna")), new JdbcOutboxProperties(false, Optional
+                                                                                                                                                                .of("HOT_OUTBOX"), Optional
+                                                                                                                                                                    .of(
+                                                                                                                                                                        "HOT_PAYLOAD"), Optional
+                                                                                                                                                                            .of("HOT_DELIVERY"), Optional
+                                                                                                                                                                                .of("HOT_HOUSEKEEPING")), new MongoOutboxProperties(
+                                                                                                                                                                                    false, "hot-outbox", Optional
+                                                                                                                                                                                        .of(
+                                                                                                                                                                                            "hot-payloads"), "hot-deliveries", "hot-housekeeping")), new WorkflowAdapterCacheProperties(
+                                                                                                                                                                                                50_000, "PT30M", "PT2M", true));
 
     final var core = QuarkusMigrationAdapterPropertiesMapper.INSTANCE.toCore(properties);
 
@@ -903,7 +889,7 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
 
     final var properties = new Properties(
         Optional.empty(), Optional.empty(), Map.of(), Map
-            .of(), null, null, null, null, new MetricsProperties(Duration.ofSeconds(30)));
+            .of(), null, null, null, null, new MetricsProperties("PT30S"));
 
     final var core = QuarkusMigrationAdapterPropertiesMapper.INSTANCE.toCore(properties);
 
@@ -959,7 +945,7 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
     // The delivery log resolves this against the outbox retention. So "not configured"
     // has to arrive as null, not as a zero or as a default of its own.
     final var configured = QuarkusMigrationAdapterPropertiesMapper.INSTANCE
-        .toCore(new DeliveryProperties(Optional.empty(), Optional.empty(), Optional.of(Duration.ofDays(30))));
+        .toCore(new DeliveryProperties(Optional.empty(), Optional.empty(), Optional.of("P30D")));
     assertEquals(Duration.ofDays(30), configured.getRetention());
 
     final var unconfigured = QuarkusMigrationAdapterPropertiesMapper.INSTANCE
@@ -1033,16 +1019,16 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
   public void maxTaskAgeTravelsThroughEveryLevel() {
 
     final var task = new TaskProperties(
-        Map.of(), new DeliveryProperties(Optional.empty(), Optional.of(Duration.ofDays(40))));
+        Map.of(), new DeliveryProperties(Optional.empty(), Optional.of("P40D")));
     final var workflow = new WorkflowProperties(
         Optional.empty(), Map.of(), Map.of("awaitSignature", task), new DeliveryProperties(
-            Optional.empty(), Optional.of(Duration.ofDays(30))));
+            Optional.empty(), Optional.of("P30D")));
     final var module = new WorkflowModuleProperties(
         Optional.empty(), Map.of(), Map.of("LoanApproval", workflow), null, new DeliveryProperties(
-            Optional.empty(), Optional.of(Duration.ofDays(20))));
+            Optional.empty(), Optional.of("P20D")));
     final var properties = new Properties(
         Optional.empty(), Optional.empty(), Map.of(), Map.of("loan-approval",
-            module), null, null, null, new DeliveryProperties(Optional.empty(), Optional.of(Duration.ofDays(10))));
+            module), null, null, null, new DeliveryProperties(Optional.empty(), Optional.of("P10D")));
 
     final var core = QuarkusMigrationAdapterPropertiesMapper.INSTANCE.toCore(properties);
     core.validateAndLink();

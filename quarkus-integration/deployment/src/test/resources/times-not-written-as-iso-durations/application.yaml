@@ -1,0 +1,24 @@
+vanillabp:
+  adapters:
+    test:
+      type: dummy
+  workflow-modules:
+    test-module:
+      adapters:
+        test:
+          resources-location: classpath:test-module/processes/dummy
+      workflows:
+        TestProcess:
+          messages:
+            ContractSigned:
+              message-time-to-live: 10m
+          tasks:
+            sign:
+              delivery:
+                max-task-age: -PT1H
+  outbox:
+    poll-interval: 1500
+  delivery:
+    retention: 7d
+  workflow-adapter-cache:
+    time-to-live: PT0S

@@ -76,7 +76,7 @@ public class WorkflowAdapterCacheConfigurationTest {
     contextRunner()
         .withPropertyValues(
             "vanillabp.workflow-adapter-cache.max-entries=2",
-            "vanillabp.workflow-adapter-cache.time-to-live=30m")
+            "vanillabp.workflow-adapter-cache.time-to-live=PT30M")
         .run(context -> {
 
           final var properties = context.getBean(MigrationAdapterProperties.class);
@@ -111,7 +111,7 @@ public class WorkflowAdapterCacheConfigurationTest {
 
     contextRunner()
         .withPropertyValues(
-            "vanillabp.workflow-adapter-cache.ended-time-to-live=2m",
+            "vanillabp.workflow-adapter-cache.ended-time-to-live=PT2M",
             "vanillabp.workflow-adapter-cache.release-on-workflow-end=true")
         .run(context -> {
 
@@ -148,8 +148,8 @@ public class WorkflowAdapterCacheConfigurationTest {
 
     contextRunner()
         .withPropertyValues(
-            "vanillabp.workflow-adapter-cache.time-to-live=1m",
-            "vanillabp.workflow-adapter-cache.ended-time-to-live=5m")
+            "vanillabp.workflow-adapter-cache.time-to-live=PT1M",
+            "vanillabp.workflow-adapter-cache.ended-time-to-live=PT5M")
         .run(context -> {
 
           final var failure = context.getStartupFailure();

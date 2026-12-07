@@ -3,6 +3,7 @@ package io.vanillabp.integration.adapter;
 import java.util.function.Consumer;
 
 import org.springframework.beans.factory.BeanRegistry;
+import org.springframework.boot.context.properties.bind.BindHandler;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
@@ -18,6 +19,7 @@ import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartInvo
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskInvoker;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskWiring;
 import io.vanillabp.integration.config.EmptySections;
+import io.vanillabp.integration.config.TimesWrittenAsIsoDurations;
 import io.vanillabp.integration.config.VanillaBpConfigurationProperties;
 
 /**
@@ -67,7 +69,9 @@ public final class AdapterBeanRegistrarSupport {
    * extension which bridges to a BPMS also asks it about the same configuration. What is
    * left here is binding the tree from the environment. Only Spring Boot can do that
    * part. A section written as <code>{}</code> keeps the keys which other property sources
-   * set below it, see {@link EmptySections}.
+   * set below it, see {@link EmptySections}. A time which is no ISO-8601 duration is skipped
+   * here, see {@link TimesWrittenAsIsoDurations}. The start ends with it a moment later, when
+   * the configuration-properties bean is bound.
    *
    * @param environment The Spring environment to bind the core properties from
    * @param adapterType The adapter's type
@@ -83,7 +87,9 @@ public final class AdapterBeanRegistrarSupport {
         .bind(
             MigrationAdapterProperties.PREFIX,
             Bindable.of(VanillaBpConfigurationProperties.class),
-            EmptySections.bindHandler())
+            EmptySections
+                .advisor()
+                .apply(TimesWrittenAsIsoDurations.skipping(BindHandler.DEFAULT, environment)))
         .orElseGet(VanillaBpConfigurationProperties::new)
         .adapterIdsOfType(adapterType)
         .forEach(adapterIdConsumer);

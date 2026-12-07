@@ -470,9 +470,9 @@ public class VanillaBpConfigurationBindingTest {
             "vanillabp.resources-location=classpath*:vanillabp-processes",
             "vanillabp.adapters.test.type=dummy",
             "vanillabp.workflow-modules.test-module.prioritized-adapters=test",
-            "vanillabp.workflow-modules.test-module.message-time-to-live=2m",
-            "vanillabp.workflow-modules.test-module.workflows.TestProcess.message-time-to-live=3m",
-            "vanillabp.workflow-modules.test-module.workflows.TestProcess.messages.ContractSigned.message-time-to-live=4m")
+            "vanillabp.workflow-modules.test-module.message-time-to-live=PT2M",
+            "vanillabp.workflow-modules.test-module.workflows.TestProcess.message-time-to-live=PT3M",
+            "vanillabp.workflow-modules.test-module.workflows.TestProcess.messages.ContractSigned.message-time-to-live=PT4M")
         .run(context -> {
 
           final var properties = context.getBean(MigrationAdapterProperties.class);
@@ -505,7 +505,7 @@ public class VanillaBpConfigurationBindingTest {
               "vanillabp.adapters.test.type=dummy",
               "vanillabp.workflow-modules.test-module.prioritized-adapters=test",
               key
-                  + "=1m")
+                  + "=PT1M")
           .run(context -> {
 
             assertNotNull(context.getStartupFailure(), key);
@@ -513,7 +513,7 @@ public class VanillaBpConfigurationBindingTest {
             assertTrue(message.contains("\n  "
                 + key
                 + "\n"), message);
-            assertTrue(message.contains("vanillabp.workflow-modules.<workflow-module>.message-time-to-live: 10m"),
+            assertTrue(message.contains("vanillabp.workflow-modules.<workflow-module>.message-time-to-live: PT10M"),
                 message);
 
           });

@@ -16,4 +16,4 @@ vanillabp:
           resources-location: classpath:test-module/processes/dummy
   workflow-adapter-cache:
     max-entries: 2
-    time-to-live: 30m
+    time-to-live: PT30M

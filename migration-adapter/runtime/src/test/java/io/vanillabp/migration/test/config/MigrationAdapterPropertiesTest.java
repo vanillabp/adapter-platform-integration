@@ -1001,7 +1001,7 @@ public class MigrationAdapterPropertiesTest {
                 vanillabp.workflow-modules.test-module.workflows.testProcess.delivery.retention
                 vanillabp.workflow-modules.test-module.workflows.testProcess.tasks.scoreApplicant.delivery.retention
               Move each of them to the section of the whole application:
-                vanillabp.delivery.retention: 7d
+                vanillabp.delivery.retention: P7D
                 vanillabp.delivery.workflow-start-retention: P30D
                 vanillabp.delivery.keep-workflow-start-while-aggregate-exists: false
               One sweep of the housekeeping removes the rows of every workflow module, and it asks for its settings before it knows whose rows it is about.""",
@@ -1240,7 +1240,7 @@ public class MigrationAdapterPropertiesTest {
               A negative maximum age was configured for open tasks:
                 vanillabp.workflow-modules.first-module.delivery.max-task-age
                 vanillabp.workflow-modules.second-module.delivery.max-task-age
-              The value says how long a task may wait for its asynchronous completion before VanillaBP reports it, so it has to be positive - the default is P30D. Use '0' to switch the report off for that scope.""",
+              The value says how long a task may wait for its asynchronous completion before VanillaBP reports it, so it has to be positive - the default is P30D. Use 'PT0S' to switch the report off for that scope.""",
           oneWayRound);
 
     }

@@ -6162,3 +6162,74 @@ own.
 - `migration-adapter/ADAPTER-AUTHORS.md`, the section about the Quarkus overlay (the citation)
 - tests: `PlatformKeysNextToAMappingReadAtStaticInitTest`, `TypoNextToAMappingReadAtStaticInitTest`
 
+### 156. A key which holds a time takes an ISO-8601 duration only, on every platform
+
+Proposed on 2026-12-07, for the patch release 2.0.1.
+
+**What was wrong.** The keys of the platform which hold a time were bound as `java.time.Duration`, and
+each platform converted them in its own way. A number without a unit means milliseconds to Spring
+Boot and seconds to Quarkus, and neither says so. Each of them also has a short form of its own, such
+as `5s` or `10m`. So the same line, `vanillabp.outbox.poll-interval: 1500`, waited a second and a half
+on Spring Boot and twenty five minutes on Quarkus. The docs showed several ways to write one value,
+and the platform's own messages offered `30m` and `4h` as examples.
+
+**What.** Every key of the platform which holds a time accepts an ISO-8601 duration only, such as
+`PT10S`, `PT5M` or `P7D`, on Spring Boot and on Quarkus. The value is read as text, before the
+platform's conversion sees it, and parsed with `Duration.parse`. Every other form ends the start:
+
+- A number without a unit gets the ISO form of both readings, `1500` becomes "'PT1.5S' if you meant
+  1500 milliseconds, or 'PT25M' if you meant 1500 seconds". The platform cannot know which one an
+  application of 2.0.0 meant, because that depended on the platform it ran on. Where the reading in
+  milliseconds is too short for the key, only the reading in seconds is offered.
+- A short form gets its ISO form, `10m` becomes `PT10M`, and `7d` becomes `P7D`.
+- Any other text gets an example of the ISO form.
+- A negative value is refused at every key. Zero and a part of a millisecond are refused where the
+  consumer cannot work with them: the poll interval, both attempt frequencies, the wait for
+  visibility and both lifetimes of the election cache. Zero stays allowed where it means something:
+  `max-task-age` switches its report off, the two delivery retentions keep for good, `gauge-cache`
+  measures every time, and `message-time-to-live` leaves zero to the adapter.
+- A duration which does not fit into a `long` of milliseconds is refused.
+
+All wrong values are named in one message, so one restart is enough, and each line names the full key.
+The defaults stay the same and are written in the ISO form.
+
+The keys are `message-time-to-live` at every level it binds at (the application, `adapters.<id>`, a
+workflow module, a workflow, a task, a message, and the adapter sections of all of these),
+`vanillabp.outbox.poll-interval`, `.attempt-frequency`, `.max-attempt-frequency`,
+`.wait-for-visibility-at-most` and `.retention`, `max-task-age`, `retention` and
+`workflow-start-retention` of every delivery section, `vanillabp.workflow-adapter-cache.time-to-live`
+and `.ended-time-to-live`, and `vanillabp.metrics.gauge-cache`. `vanillabp.outbox.housekeeping.start`
+and `.end` are times of the day, not durations, and stay as they are. A new key of the platform which
+holds a time goes into `TimeKeys`.
+
+**How each platform reads the text.** The getters and builders of the core model keep their type
+`Duration`, so no adapter has to change.
+
+- Spring Boot: a bind handler, registered as the first `ConfigurationPropertiesBindHandlerAdvisor`,
+  looks at every `Duration` while the core model is bound. A value which is no ISO-8601 duration is
+  not bound at all, so Spring Boot's conversion neither accepts nor refuses it, and the core model
+  keeps its default. The bean method of `MigrationAdapterProperties` ends the start before the core
+  checks the rest. Only the binding of the core model is touched. The overlay of an adapter and every
+  other binding of the application keep Spring Boot's conversion. A global converter was rejected for
+  that reason: it would have changed `server.servlet.session.timeout: 30m` as well. The bind handler of
+  decision 148 counts a key which was refused this way as read.
+- Quarkus: the `@ConfigMapping` binds these keys as `String`, so SmallRye converts nothing. Before the
+  copy onto the core model, the platform walks the mapping and checks every value. A `@WithConverter`
+  per key was rejected, because SmallRye wraps the message of a converter in its own and names the key
+  in a sentence of its own, so the two platforms would not say the same.
+
+`IsoDuration` of the core reads one value and words the messages. It is public, so an adapter or an
+extension reads its own keys which hold a time the same way and answers in the same words.
+
+This changes only the values the keys accept. An application of 2.0.0 which wrote a number or a short
+form gets a message at its next start which shows what to write, and a copy and paste fixes it. That
+is why a patch release may do it.
+
+**Where it is cited.**
+
+- javadoc of `IsoDuration` and `TimeKeys` (core), `TimesWrittenAsIsoDurations` (Spring Boot and
+  Quarkus)
+- `migration-adapter/ADAPTER-AUTHORS.md`, the section about keys which hold a time
+- tests: `IsoDurationTest` (core), `AKeyWhichHoldsATimeTakesAnIsoDurationTest` (Spring Boot),
+  `TimesNotWrittenAsIsoDurationsEndTheStartTest` and `TimesWrittenAsIsoDurationsAreReadTest` (Quarkus)
+

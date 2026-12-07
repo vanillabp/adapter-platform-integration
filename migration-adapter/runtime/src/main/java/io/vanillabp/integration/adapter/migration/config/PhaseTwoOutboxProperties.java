@@ -268,7 +268,7 @@ public class PhaseTwoOutboxProperties {
         """
             The property '%s' is '%s', but it has to be longer than zero! It says how long an \
             outbox entry may wait for a BPMS which does not report its workflow yet, for example \
-            a Camunda 8 cluster whose exporter is behind. Write a duration like '4h' or '30m', or \
+            a Camunda 8 cluster whose exporter is behind. Write a duration like 'PT4H' or 'PT30M', or \
             remove the property to wait as long as the attempts of '%s' take."""
             .formatted(WAIT_FOR_VISIBILITY_AT_MOST_PROPERTY, waitForVisibilityAtMost, BLOCK_AFTER_ATTEMPTS_PROPERTY));
 

@@ -1406,6 +1406,17 @@ look up an id you already know. Never iterate them to find ids. Overrides by env
 can create map entries which no configuration ever declared. And an id which exists only in an
 overlay is invisible to the platform's validation.
 
+### Keys which hold a time
+
+A key of your adapter which holds a time takes an ISO-8601 duration only, such as `PT5S`, like every
+key of the platform (decision 156). Spring Boot reads `1500` as milliseconds and Quarkus reads it as
+seconds, and each of them has a short form of its own. So bind such a key as text: a `String` in your
+Spring overlay and in your Quarkus mapping. Then check every value at startup with
+`IsoDuration.whatIsWrongWith(key, text, lowest)` from the core, collect what it says for all keys,
+and end the start with `IsoDuration.refusal(problems)`. Read the value with `IsoDuration.parse`
+afterwards. Your messages then use the same words as the platform's, and one restart shows every
+value to fix.
+
 ## 7. What an adapter repository brings
 
 Your repository is yours. This section describes what the adapters in this workspace look like, so

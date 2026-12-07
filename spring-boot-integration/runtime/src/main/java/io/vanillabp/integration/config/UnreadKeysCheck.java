@@ -417,7 +417,7 @@ public final class UnreadKeysCheck implements ConfigurationPropertiesBindHandler
   }
 
   /** The key as it was written, with its case, for the message. */
-  private static String printed(
+  static String printed(
       final ConfigurationPropertyName name) {
 
     final var result = new StringBuilder();
@@ -487,7 +487,13 @@ public final class UnreadKeysCheck implements ConfigurationPropertiesBindHandler
       if (ROOT.isAncestorOf(name)) {
         attemptedNames.add(name);
       }
-      return super.onStart(name, target, context);
+      final var replacement = super.onStart(name, target, context);
+      if ((replacement == null) && ROOT.isAncestorOf(name)) {
+        // a handler below took the key over before the binding, as TimesWrittenAsIsoDurations
+        // does with a time it refuses. The key was read, so it is no key nobody reads
+        boundNames.add(name);
+      }
+      return replacement;
 
     }
 

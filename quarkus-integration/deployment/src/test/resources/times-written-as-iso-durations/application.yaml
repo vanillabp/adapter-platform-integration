@@ -1,0 +1,25 @@
+vanillabp:
+  adapters:
+    test:
+      type: dummy
+  workflow-modules:
+    test-module:
+      adapters:
+        test:
+          resources-location: classpath:test-module/processes/dummy
+      message-time-to-live: PT2M
+  outbox:
+    poll-interval: PT1.5S
+    attempt-frequency: PT20S
+    max-attempt-frequency: PT10M
+    wait-for-visibility-at-most: PT4H
+    retention: P3D
+  delivery:
+    max-task-age: P10D
+    retention: P14D
+    workflow-start-retention: PT0S
+  workflow-adapter-cache:
+    time-to-live: PT2H
+    ended-time-to-live: PT1M
+  metrics:
+    gauge-cache: PT0S
