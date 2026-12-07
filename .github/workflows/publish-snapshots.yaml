@@ -99,6 +99,15 @@ jobs:
           CI: false
       # the profile 'publish-snapshots' sends the snapshot to GitHub Packages of this
       # repository and to the snapshot repository of Maven Central
+      #
+      # 'deploy' runs the tests once more, although the pull request ran them already. That
+      # is on purpose. The commit on main is not always the commit the pull request tested:
+      # main does not demand a branch which is up to date, and Renovate merges several
+      # pull requests in a row. Two changes which are green alone can be red together, and
+      # this run is the first to see them together. A snapshot built from such a commit
+      # would be one nobody tested. The price is a second chance for a test which fails
+      # now and then. So a red run here is reported as an issue, by
+      # publish-snapshots-issue.yaml, and not left for somebody to discover.
       - name: Publish snapshot
         if: "${{ github.event_name == 'push' && vars.VANILLABP_PUBLISH == 'true' }}"
         run: mvn --batch-mode --no-transfer-progress -s .github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE}
