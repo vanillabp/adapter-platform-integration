@@ -1417,6 +1417,15 @@ and end the start with `IsoDuration.refusal(problems)`. Read the value with `Iso
 afterwards. Your messages then use the same words as the platform's, and one restart shows every
 value to fix.
 
+An empty value is refused too, on both platforms. Pass the default of the key as the fourth argument,
+`IsoDuration.whatIsWrongWith(key, text, lowest, theDefault)`, so the message says which value
+removing the key keeps. Pass `null` where the key has no fixed default. On Quarkus, give such a key no
+`@WithDefault` and bind it as `Optional<String>`: SmallRye drops an empty value, and with a default
+it ends the start in words of its own. For a key whose Optional is empty, ask the configuration for
+the value as it was written, `config.getConfigValue(key).getRawValue()`. It is the empty text where
+the key was written empty, in a properties file, as `""` in YAML or in an environment variable, and
+`null` where it was not written.
+
 ## 7. What an adapter repository brings
 
 Your repository is yours. This section describes what the adapters in this workspace look like, so

@@ -1,5 +1,6 @@
 package io.vanillabp.integration.adapter.migration.config;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 
@@ -41,6 +42,13 @@ public final class TimeKeys {
           // vanillabp.metrics. Zero measures on every collection
           Map.entry("gauge-cache", IsoDuration.Lowest.ZERO));
 
+  /**
+   * The keys of the platform which have a fixed default, by their full name. The message about
+   * an empty value names it. Every other key takes its value from a wider level or leaves it to
+   * the adapter, so removing it keeps no single value which a message could name.
+   */
+  private static final Map<String, Duration> DEFAULTS = defaults();
+
   private TimeKeys() {
     // static helper
   }
@@ -72,7 +80,50 @@ public final class TimeKeys {
       final String lastStep,
       final String text) {
 
-    return lowestOf(lastStep).flatMap(lowest -> IsoDuration.whatIsWrongWith(key, text, lowest));
+    return lowestOf(lastStep)
+        .flatMap(lowest -> IsoDuration.whatIsWrongWith(key, text, lowest, defaultOf(key).orElse(null)));
+
+  }
+
+  /**
+   * The value a key of the platform which holds a time has when it is not written.
+   *
+   * @param key The full name of the key in its dashed form, such as
+   *          <code>vanillabp.outbox.poll-interval</code>
+   * @return The default, empty if the key has no fixed default
+   */
+  public static Optional<Duration> defaultOf(
+      final String key) {
+
+    return Optional.ofNullable(DEFAULTS.get(key));
+
+  }
+
+  private static Map<String, Duration> defaults() {
+
+    final var outbox = new PhaseTwoOutboxProperties();
+    final var prefix = MigrationAdapterProperties.PREFIX;
+    return Map
+        .ofEntries(
+            Map.entry(prefix
+                + ".outbox.poll-interval", outbox.getPollInterval()),
+            Map.entry(prefix
+                + ".outbox.attempt-frequency", outbox.getAttemptFrequency()),
+            Map.entry(prefix
+                + ".outbox.max-attempt-frequency", outbox.getMaxAttemptFrequency()),
+            Map.entry(prefix
+                + ".outbox.retention", outbox.getRetention()),
+            Map.entry(prefix
+                + ".workflow-adapter-cache.time-to-live", WorkflowAdapterCacheProperties.DEFAULT_TIME_TO_LIVE),
+            Map.entry(prefix
+                + ".workflow-adapter-cache.ended-time-to-live",
+                WorkflowAdapterCacheProperties.DEFAULT_ENDED_TIME_TO_LIVE),
+            Map.entry(prefix
+                + ".metrics.gauge-cache", MetricsProperties.DEFAULT_GAUGE_CACHE),
+            Map.entry(prefix
+                + ".delivery.max-task-age", DeliveryProperties.DEFAULT_MAX_TASK_AGE),
+            Map.entry(prefix
+                + ".delivery.workflow-start-retention", DeliveryProperties.DEFAULT_WORKFLOW_START_RETENTION));
 
   }
 

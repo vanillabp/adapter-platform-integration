@@ -135,6 +135,44 @@ public class AKeyWhichHoldsATimeTakesAnIsoDurationTest {
   }
 
   @Test
+  @DisplayName("An empty time ends the start and names the default which removing the key keeps")
+  public void anEmptyTimeEndsTheStart() {
+
+    contextRunner
+        .withPropertyValues(
+            "vanillabp.outbox.poll-interval=",
+            "vanillabp.outbox.retention= ",
+            "vanillabp.outbox.wait-for-visibility-at-most=",
+            "vanillabp.delivery.max-task-age=",
+            "vanillabp.delivery.retention=",
+            "vanillabp.workflow-adapter-cache.ended-time-to-live=",
+            MODULE
+                + ".message-time-to-live=",
+            MODULE
+                + ".workflows.TestProcess.tasks.sign.delivery.max-task-age=")
+        .run(context -> {
+
+          assertNotNull(context.getStartupFailure());
+          assertEquals(
+              """
+                  A key which holds a time takes an ISO-8601 duration only, such as 'PT10S', 'PT5M' or 'P7D'. \
+                  Spring Boot and Quarkus read the other forms differently, so VanillaBP reads none of them. \
+                  Change these values:
+                    'vanillabp.delivery.max-task-age' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'P30D'.
+                    'vanillabp.delivery.retention' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key.
+                    'vanillabp.outbox.poll-interval' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'PT10S'.
+                    'vanillabp.outbox.retention' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'P7D'.
+                    'vanillabp.outbox.wait-for-visibility-at-most' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key.
+                    'vanillabp.workflow-adapter-cache.ended-time-to-live' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'PT5M'.
+                    'vanillabp.workflow-modules.test-module.message-time-to-live' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key.
+                    'vanillabp.workflow-modules.test-module.workflows.TestProcess.tasks.sign.delivery.max-task-age' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key.""",
+              rootMessage(context.getStartupFailure()));
+
+        });
+
+  }
+
+  @Test
   @DisplayName("Times written as ISO-8601 durations are bound at every level")
   public void timesWrittenAsIsoDurationsAreBound() {
 

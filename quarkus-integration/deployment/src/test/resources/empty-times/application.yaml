@@ -1,0 +1,22 @@
+vanillabp:
+  adapters:
+    test:
+      type: dummy
+  workflow-modules:
+    test-module:
+      message-time-to-live: ""
+      adapters:
+        test:
+          resources-location: classpath:test-module/processes/dummy
+      workflows:
+        TestProcess:
+          tasks:
+            sign:
+              delivery:
+                max-task-age: ""
+  outbox:
+    poll-interval: ""
+  delivery:
+    max-task-age: ""
+  metrics:
+    gauge-cache: ""

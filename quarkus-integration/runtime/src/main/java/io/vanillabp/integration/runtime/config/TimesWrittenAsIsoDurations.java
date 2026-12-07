@@ -5,7 +5,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiConsumer;
+import java.util.function.UnaryOperator;
 
+import org.eclipse.microprofile.config.ConfigProvider;
+
+import io.smallrye.config.SmallRyeConfig;
 import io.vanillabp.integration.adapter.migration.config.IsoDuration;
 import io.vanillabp.integration.adapter.migration.config.TimeKeys;
 
@@ -22,13 +26,19 @@ import io.vanillabp.integration.adapter.migration.config.TimeKeys;
  * It walks the mapping, not the names of the configuration. So a value which an environment
  * variable sets is checked as well, and the key in the message is the one SmallRye bound.
  */
-final class TimesWrittenAsIsoDurations {
+public final class TimesWrittenAsIsoDurations {
 
   private static final String PREFIX = QuarkusMigrationAdapterProperties.PREFIX;
 
   private final List<String> problems = new ArrayList<>();
 
-  private TimesWrittenAsIsoDurations() {
+  private final UnaryOperator<String> writtenValueOf;
+
+  private TimesWrittenAsIsoDurations(
+      final UnaryOperator<String> writtenValueOf) {
+
+    this.writtenValueOf = writtenValueOf;
+
   }
 
   /**
@@ -41,10 +51,38 @@ final class TimesWrittenAsIsoDurations {
   static void check(
       final QuarkusMigrationAdapterProperties properties) {
 
+    check(properties, ConfigProvider
+        .getConfig()
+        .unwrap(SmallRyeConfig.class));
+
+  }
+
+  /**
+   * Ends the start if a key below <code>vanillabp</code> which holds a time is empty or not
+   * written as an ISO-8601 duration.
+   * <p>
+   * SmallRye drops an empty value: the mapping holds an empty Optional, as if the key were not
+   * written, and the default would win without a word. Spring Boot hands the empty text over,
+   * and the start ends. So for a key which the mapping holds no text for, this check asks the
+   * configuration for the value as it was written. An empty value in a properties file, in a
+   * YAML file (<code>key: ""</code>) and in an environment variable is seen that way. A YAML
+   * key without any value (<code>key:</code>) is no value to SmallRye at all, so it counts as
+   * not written.
+   *
+   * @param properties What SmallRye bound below <code>vanillabp</code>
+   * @param config The configuration which bound them
+   * @throws IllegalStateException Naming every such key and what to write instead
+   */
+  public static void check(
+      final QuarkusMigrationAdapterProperties properties,
+      final SmallRyeConfig config) {
+
     if (properties == null) {
       return;
     }
-    final var check = new TimesWrittenAsIsoDurations();
+    final var check = new TimesWrittenAsIsoDurations(key -> config
+        .getConfigValue(key)
+        .getRawValue());
     check.root(properties);
     if (!check.problems.isEmpty()) {
       throw IsoDuration.refusal(check.problems);
@@ -65,25 +103,25 @@ final class TimesWrittenAsIsoDurations {
     if (outbox != null) {
       final var section = PREFIX
           + ".outbox";
-      time(section, "poll-interval", outbox.pollInterval());
-      time(section, "attempt-frequency", outbox.attemptFrequency());
-      time(section, "max-attempt-frequency", outbox.maxAttemptFrequency());
+      time(section, "poll-interval", outbox.pollInterval().orElse(null));
+      time(section, "attempt-frequency", outbox.attemptFrequency().orElse(null));
+      time(section, "max-attempt-frequency", outbox.maxAttemptFrequency().orElse(null));
       time(section, "wait-for-visibility-at-most", outbox
           .waitForVisibilityAtMost()
           .orElse(null));
-      time(section, "retention", outbox.retention());
+      time(section, "retention", outbox.retention().orElse(null));
     }
     final var cache = properties.workflowAdapterCache();
     if (cache != null) {
       final var section = PREFIX
           + ".workflow-adapter-cache";
-      time(section, "time-to-live", cache.timeToLive());
-      time(section, "ended-time-to-live", cache.endedTimeToLive());
+      time(section, "time-to-live", cache.timeToLive().orElse(null));
+      time(section, "ended-time-to-live", cache.endedTimeToLive().orElse(null));
     }
     final var metrics = properties.metrics();
     if (metrics != null) {
       time(PREFIX
-          + ".metrics", "gauge-cache", metrics.gaugeCache());
+          + ".metrics", "gauge-cache", metrics.gaugeCache().orElse(null));
     }
     delivery(PREFIX, properties.delivery());
     eachOf(PREFIX
@@ -180,11 +218,15 @@ final class TimesWrittenAsIsoDurations {
       final String lastStep,
       final String text) {
 
-    if (text == null) {
+    final var key = "%s.%s".formatted(section, lastStep);
+    final var written = text != null
+        ? text
+        : writtenValueOf.apply(key);
+    if (written == null) {
       return;
     }
     TimeKeys
-        .whatIsWrongWith("%s.%s".formatted(section, lastStep), lastStep, text)
+        .whatIsWrongWith(key, lastStep, written)
         .ifPresent(problems::add);
 
   }

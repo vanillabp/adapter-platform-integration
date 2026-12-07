@@ -53,7 +53,9 @@ import io.vanillabp.integration.adapter.migration.config.WorkflowModuleAdapterPr
  * {@code @WithDefault} on the interface, the core carries them as field initializers).
  * {@code QuarkusMigrationAdapterPropertiesMapperTest} compares most of them. It does not
  * compare the housekeeping window ({@code housekeeping.start} and {@code housekeeping.end})
- * and {@code mongo.housekeepingCollection}.
+ * and {@code mongo.housekeepingCollection}. The keys which hold a time have no
+ * {@code @WithDefault}: an empty Optional leaves the default of the core's builder in place,
+ * because SmallRye would refuse an empty value of a key with a default in words of its own.
  */
 public final class QuarkusMigrationAdapterPropertiesMapper {
 
@@ -138,16 +140,19 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
 
     final var core = PhaseTwoOutboxProperties.builder();
 
-    core.pollInterval(duration(outboxProperties.pollInterval()));
-    core.attemptFrequency(duration(outboxProperties.attemptFrequency()));
-    core.maxAttemptFrequency(duration(outboxProperties.maxAttemptFrequency()));
+    outboxProperties.pollInterval().map(QuarkusMigrationAdapterPropertiesMapper::duration)
+        .ifPresent(core::pollInterval);
+    outboxProperties.attemptFrequency().map(QuarkusMigrationAdapterPropertiesMapper::duration)
+        .ifPresent(core::attemptFrequency);
+    outboxProperties.maxAttemptFrequency().map(QuarkusMigrationAdapterPropertiesMapper::duration)
+        .ifPresent(core::maxAttemptFrequency);
     core.blockAfterAttempts(outboxProperties.blockAfterAttempts());
     core.waitForVisibilityAtMost(duration(outboxProperties
         .waitForVisibilityAtMost()
         .orElse(null)));
     core.dispatchThreads(outboxProperties.dispatchThreads());
     core.createSchema(outboxProperties.createSchema());
-    core.retention(duration(outboxProperties.retention()));
+    outboxProperties.retention().map(QuarkusMigrationAdapterPropertiesMapper::duration).ifPresent(core::retention);
     core.jdbc(toCore(outboxProperties.jdbc()));
     core.mongo(toCore(outboxProperties.mongo()));
     core.housekeeping(toCore(outboxProperties.housekeeping()));
@@ -260,8 +265,10 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     final var core = WorkflowAdapterCacheProperties.builder();
 
     core.maxEntries(workflowAdapterCacheProperties.maxEntries());
-    core.timeToLive(duration(workflowAdapterCacheProperties.timeToLive()));
-    core.endedTimeToLive(duration(workflowAdapterCacheProperties.endedTimeToLive()));
+    workflowAdapterCacheProperties.timeToLive().map(QuarkusMigrationAdapterPropertiesMapper::duration)
+        .ifPresent(core::timeToLive);
+    workflowAdapterCacheProperties.endedTimeToLive().map(QuarkusMigrationAdapterPropertiesMapper::duration)
+        .ifPresent(core::endedTimeToLive);
     core.releaseOnWorkflowEnd(workflowAdapterCacheProperties.releaseOnWorkflowEnd());
 
     return core.build();
@@ -365,7 +372,7 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
 
     final var core = MetricsProperties.builder();
 
-    core.gaugeCache(duration(metricsProperties.gaugeCache()));
+    metricsProperties.gaugeCache().map(QuarkusMigrationAdapterPropertiesMapper::duration).ifPresent(core::gaugeCache);
 
     return core.build();
 
