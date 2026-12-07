@@ -4,8 +4,9 @@
 
   <parent>
     <groupId>io.vanillabp</groupId>
-    <artifactId>adapter-platform-integration</artifactId>
+    <artifactId>adapter-platform-integration-shared-parent</artifactId>
     <version>2.0.1-SNAPSHOT</version>
+    <relativePath>../shared-parent/pom.xml</relativePath>
   </parent>
 
   <artifactId>test-utils</artifactId>
@@ -29,7 +30,6 @@
   </developers>
 
   <properties>
-    <jupiter.version>5.12.2</jupiter.version>
     <!-- this module is the test harness itself and belongs to neither platform's report,
          so its own tests measure nothing anybody aggregates; the empty agent keeps
          Surefire's inherited '@{jacoco.agent}' resolvable -->
@@ -41,8 +41,12 @@
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter-api</artifactId>
-      <version>6.1.3</version>
     </dependency>
+    <!-- optional: the Spring helpers, for the Spring Boot tests only. No BOM reaches this
+         module, so they are pinned to the Spring Boot version of this repository, the
+         property 'spring-boot.version' in spring-boot-integration/pom.xml, and to the Spring
+         Framework version which that Spring Boot version manages. Raise all four together
+         with that property. -->
     <dependency>
       <groupId>org.springframework</groupId>
       <artifactId>spring-beans</artifactId>
@@ -72,7 +76,6 @@
     <dependency>
       <groupId>org.mongodb</groupId>
       <artifactId>mongodb-driver-sync</artifactId>
-      <version>5.15.0</version>
       <optional>true</optional>
     </dependency>
     <!-- optional: only the reader of the schema changelog needs Liquibase, and a module
@@ -85,19 +88,16 @@
     <dependency>
       <groupId>ch.qos.logback</groupId>
       <artifactId>logback-classic</artifactId>
-      <version>1.6.8</version>
     </dependency>
     <dependency>
       <groupId>org.mockito</groupId>
       <artifactId>mockito-junit-jupiter</artifactId>
-      <version>5.25.0</version>
     </dependency>
     <!-- the tests of this module run test classes of their own, which needs an engine
          and a launcher next to the API the module is built against -->
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter-engine</artifactId>
-      <version>6.1.3</version>
       <scope>test</scope>
     </dependency>
     <!-- the phase-two outbox reader serves two outbox tables, and every case about it
@@ -105,7 +105,6 @@
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter-params</artifactId>
-      <version>6.1.3</version>
       <scope>test</scope>
     </dependency>
     <!-- the phase-two outbox reader is tested against a database in memory, which is
@@ -113,13 +112,11 @@
     <dependency>
       <groupId>com.h2database</groupId>
       <artifactId>h2</artifactId>
-      <version>2.5.252</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.junit.platform</groupId>
       <artifactId>junit-platform-launcher</artifactId>
-      <version>6.1.3</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

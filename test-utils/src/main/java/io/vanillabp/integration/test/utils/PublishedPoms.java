@@ -23,6 +23,11 @@ import org.w3c.dom.Element;
  * application. {@link #handAnApplicationNoPropertyInsteadOfAValue()} checks whether a
  * version in the file is a real version.
  * <p>
+ * A third check, {@link #onlyOnePlatformBomPerModule()}, reads the source POMs, whatever
+ * file the repository publishes. It asks which platform BOM each module gets through its
+ * chain of parents. That is a question about how the build is put together, and the
+ * source POMs are where the parents and the imports are written.
+ * <p>
  * A build uses tools which only translate the source: Lombok, MapStruct's processor, the
  * annotation processors of Spring Boot and Quarkus. javac reads each one, and once the
  * class file exists the tool has nothing left to do. An application asked for a workflow
@@ -100,12 +105,16 @@ public final class PublishedPoms {
 
   private final List<Path> publishedFiles;
 
+  private final List<Path> sourcePoms;
+
   private PublishedPoms(
       final Path repositoryRoot,
-      final List<Path> publishedFiles) {
+      final List<Path> publishedFiles,
+      final List<Path> sourcePoms) {
 
     this.repositoryRoot = repositoryRoot;
     this.publishedFiles = publishedFiles;
+    this.sourcePoms = sourcePoms;
 
   }
 
@@ -150,7 +159,8 @@ public final class PublishedPoms {
         .normalize();
     final var published = new ArrayList<Path>();
     var modulesWhichWroteTheFile = 0;
-    for (final var module : modulesOf(root)) {
+    final var modules = modulesOf(root);
+    for (final var module : modules) {
       final var file = module.resolveSibling(fileEachModulePublishes);
       if (Files.isRegularFile(file)) {
         published.add(file);
@@ -169,7 +179,7 @@ public final class PublishedPoms {
               + "phases both skip.")
               .formatted(root, fileEachModulePublishes));
     }
-    return new PublishedPoms(root, published);
+    return new PublishedPoms(root, published, modules);
 
   }
 
@@ -343,6 +353,186 @@ public final class PublishedPoms {
             + "a parent already manages the dependency, leaving the version out of the "
             + "declaration works as well.")
             .formatted(String.join("\n", owedAValue)));
+
+  }
+
+  /**
+   * Asserts that each module gets at most one platform BOM, and that the root POM gets
+   * none.
+   * <p>
+   * A platform BOM (bill of materials) is the list of library versions which Spring Boot
+   * or Quarkus publishes: {@code org.springframework.boot:spring-boot-dependencies} and
+   * {@code io.quarkus:quarkus-bom}. A parent {@code spring-boot-starter-parent} brings the
+   * Spring Boot one. Each BOM says which versions fit its own platform. Where a module gets
+   * both, the first import wins for every library the two have in common. The module
+   * then builds and tests with versions which the other platform chose. That happened
+   * with H2 in an adapter. The Spring Boot BOM came first, so the Quarkus half tested with
+   * H2 2.4, while Quarkus needed 2.5.
+   * <p>
+   * The root POM is the parent of every module, those of both platforms. So a BOM imported
+   * there reaches the modules of the other platform as well, and the root gets none. The
+   * same holds for an explicit version in the root's {@code dependencyManagement}: it beats
+   * both BOMs in every module. That kind of mistake needs a list of libraries and is not
+   * checked here.
+   * <p>
+   * The chain of parents is followed inside the repository only. A parent is found the way
+   * Maven finds it: at its {@code relativePath}, {@code ../pom.xml} where the POM names
+   * none, and only where the file found there carries the {@code artifactId} the child
+   * names. An empty {@code relativePath} and a parent which is not in the repository end
+   * the chain. Imports in a profile are not read, because no profile of a VanillaBP build
+   * imports a BOM.
+   *
+   * @throws AssertionError If the root POM imports a platform BOM, or if the chain of
+   *           parents of any module brings both
+   */
+  public void onlyOnePlatformBomPerModule() {
+
+    final var findings = new ArrayList<String>();
+
+    final var rootPom = repositoryRoot.resolve(THE_SOURCE_POM);
+    if (Files.isRegularFile(rootPom)) {
+      for (final var bom : platformBomsOf(projectOf(rootPom))) {
+        findings
+            .add(("  %s, the root POM, %s. Every module inherits the root, so the modules of the "
+                + "other platform get this BOM too. Import it in a parent which only the %s "
+                + "modules inherit.")
+                .formatted(THE_SOURCE_POM, bom.howTheModuleGetsIt(), bom.platform()));
+      }
+    }
+
+    for (final var module : sourcePoms) {
+      final var bomsOfTheChain = new ArrayList<String>();
+      final var platforms = new HashSet<String>();
+      for (final var pom : chainOfParents(module)) {
+        for (final var bom : platformBomsOf(projectOf(pom))) {
+          platforms.add(bom.platform());
+          bomsOfTheChain
+              .add("%s %s".formatted(repositoryRoot.relativize(pom), bom.howTheModuleGetsIt()));
+        }
+      }
+      if (platforms.size() > 1) {
+        findings
+            .add("  %s gets both: %s".formatted(repositoryRoot.relativize(module),
+                String.join(", ", bomsOfTheChain)));
+      }
+    }
+
+    if (findings.isEmpty()) {
+      return;
+    }
+
+    throw new AssertionError(
+        ("A module gets the BOM of a platform it does not belong to:\n"
+            + "%s\n"
+            + "A Spring Boot module takes the Spring Boot BOM, and a Quarkus module the Quarkus "
+            + "BOM. Where a module gets both, the first import wins for every library the two "
+            + "have in common, and the module builds with versions the other platform chose. Move "
+            + "each import into a parent which only the modules of that platform inherit.")
+            .formatted(String.join("\n", findings)));
+
+  }
+
+  /** A platform BOM a POM brings, and how it brings it. */
+  private record PlatformBom(
+                             String platform,
+                             String howTheModuleGetsIt) {
+  }
+
+  /**
+   * The platform BOMs one POM brings itself: an import in its {@code dependencyManagement},
+   * or a parent which is such a BOM. What its own parents bring is not part of the answer.
+   */
+  private static List<PlatformBom> platformBomsOf(
+      final Element project) {
+
+    final var boms = new ArrayList<PlatformBom>();
+    for (final var managed : dependenciesOf(childOf(project, "dependencyManagement"))) {
+      if (!"import".equals(textOfChild(managed, "scope"))) {
+        continue;
+      }
+      final var platform = platformOf(coordinateOf(managed));
+      if (platform != null) {
+        boms.add(new PlatformBom(platform, "imports %s".formatted(coordinateOf(managed))));
+      }
+    }
+    final var parent = childOf(project, "parent");
+    if (parent != null) {
+      final var platform = platformOf(coordinateOf(parent));
+      if (platform != null) {
+        boms.add(new PlatformBom(platform, "has the parent %s".formatted(coordinateOf(parent))));
+      }
+    }
+    return boms;
+
+  }
+
+  /** The platform whose BOM the coordinate names, or {@code null} for anything else. */
+  private static String platformOf(
+      final String coordinate) {
+
+    return switch (coordinate) {
+      case "org.springframework.boot:spring-boot-dependencies",
+          "org.springframework.boot:spring-boot-starter-parent" ->
+        "Spring Boot";
+      case "io.quarkus:quarkus-bom", "io.quarkus.platform:quarkus-bom" -> "Quarkus";
+      default -> null;
+    };
+
+  }
+
+  /**
+   * The given POM followed by each of its parents which lies in the repository, nearest
+   * first.
+   */
+  private List<Path> chainOfParents(
+      final Path module) {
+
+    final var chain = new ArrayList<Path>();
+    var pom = module;
+    while ((pom != null) && !chain.contains(pom)) {
+      chain.add(pom);
+      pom = parentInTheRepository(pom);
+    }
+    return chain;
+
+  }
+
+  /**
+   * The POM of the parent which the given POM names, where Maven would find it in the
+   * repository, or {@code null}.
+   */
+  private Path parentInTheRepository(
+      final Path pom) {
+
+    final var parent = childOf(projectOf(pom), "parent");
+    if (parent == null) {
+      return null;
+    }
+    final var relativePath = childOf(parent, "relativePath");
+    final var path = relativePath == null
+        ? "../"
+            + THE_SOURCE_POM
+        : relativePath
+            .getTextContent()
+            .trim();
+    if (path.isEmpty()) {
+      return null;
+    }
+    var candidate = pom
+        .resolveSibling(path)
+        .normalize();
+    if (Files.isDirectory(candidate)) {
+      candidate = candidate.resolve(THE_SOURCE_POM);
+    }
+    if (!candidate.startsWith(repositoryRoot) || !Files.isRegularFile(candidate)) {
+      return null;
+    }
+    final var artifactId = textOfChild(parent, "artifactId");
+    if ((artifactId == null) || !artifactId
+        .equals(textOfChild(projectOf(candidate), "artifactId"))) {
+      return null;
+    }
+    return candidate;
 
   }
 

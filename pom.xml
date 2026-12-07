@@ -33,6 +33,9 @@
 
   <modules>
     <module>bom</module>
+    <!-- a parent only: it builds nothing, but it is published like every other POM here,
+         because each shared module names it as its parent -->
+    <module>shared-parent</module>
     <module>test-utils</module>
     <module>schema</module>
     <module>migration-adapter/integration-spi</module>
@@ -81,17 +84,11 @@
          Quarkus is in quarkus-integration/pom.xml and bpms-double/quarkus/pom.xml, Spring
          Boot in spring-boot-integration/pom.xml and bpms-double/spring-boot/pom.xml. Keep
          the two of one platform in sync. -->
+    <!-- Both platform BOMs manage Lombok, and this version beats them on purpose. The
+         compiler reads Lombok from the annotation processor path below, which needs a
+         version of its own, and the jar on the compile path has to be the same one. -->
     <lombok.version>1.18.48</lombok.version>
     <jacoco.version>0.8.16</jacoco.version>
-    <mockito.version>5.25.0</mockito.version>
-    <!-- optional: metrics of the election cache are published if the application
-         brings Micrometer; compiled against the OLDER of both platforms (Quarkus
-         3.37.1 manages 1.16.6, Spring Boot 4.1.0 manages 1.17.0) -->
-    <micrometer.version>1.18.0</micrometer.version>
-    <testcontainers.version>2.0.5</testcontainers.version>
-    <!-- Liquibase reads the changelog of the schema artifact: in the schema module, which
-         also generates the SQL with it, and in the reader of that changelog in test-utils -->
-    <liquibase.version>5.0.4</liquibase.version>
     <!-- where the build breaks, in PERCENT of covered instructions per platform,
          enforced by test-coverage-report/coverage-gate. The rule stays 90 per platform, which is
          the number the coverage badges of the README are read against. The gate stands at
@@ -106,6 +103,11 @@
     <coverage.rule>90</coverage.rule>
   </properties>
 
+  <!-- Every module inherits this POM, the Spring Boot modules and the Quarkus modules alike.
+       An entry here beats the BOM of both platforms in every module. So a library which a
+       platform BOM manages gets no entry here: the platform modules take it from their own
+       BOM, and the modules which both platforms use take it from shared-parent/pom.xml.
+       See decision 154 in the repository's DECISIONS.md. -->
   <dependencyManagement>
     <dependencies>
       <dependency>
@@ -125,47 +127,6 @@
         <artifactId>lombok</artifactId>
         <version>${lombok.version}</version>
         <scope>provided</scope>
-      </dependency>
-      <dependency>
-        <groupId>org.slf4j</groupId>
-        <artifactId>slf4j-api</artifactId>
-        <version>2.0.20</version>
-      </dependency>
-      <dependency>
-        <groupId>io.micrometer</groupId>
-        <artifactId>micrometer-core</artifactId>
-        <version>${micrometer.version}</version>
-      </dependency>
-      <dependency>
-        <!-- Managed here and declared without a version everywhere, so that no published
-             POM carries '${testcontainers.version}' in a version a consumer reads. See
-             handAnApplicationNoPropertyInsteadOfAValue in PublishedPoms for what goes
-             wrong when it does. The artifact names are the 2.x ones: Testcontainers 2
-             renamed 'junit-jupiter' to 'testcontainers-junit-jupiter' and gives every
-             module the prefix. -->
-        <groupId>org.testcontainers</groupId>
-        <artifactId>testcontainers</artifactId>
-        <version>${testcontainers.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.testcontainers</groupId>
-        <artifactId>testcontainers-junit-jupiter</artifactId>
-        <version>${testcontainers.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.testcontainers</groupId>
-        <artifactId>testcontainers-mongodb</artifactId>
-        <version>${testcontainers.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.testcontainers</groupId>
-        <artifactId>testcontainers-postgresql</artifactId>
-        <version>${testcontainers.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.liquibase</groupId>
-        <artifactId>liquibase-core</artifactId>
-        <version>${liquibase.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
@@ -233,17 +194,15 @@
                  application warn about the zone it was not given. The warning itself is tested
                  where it belongs, in HousekeepingWindowConfigurationTest, which moves the zone
                  of the JVM itself and puts it back. -->
-            <argLine>@{jacoco.agent} -Xshare:off -Duser.timezone=Europe/Vienna -javaagent:${settings.localRepository}/org/mockito/mockito-core/${mockito.version}/mockito-core-${mockito.version}.jar</argLine>
+            <!-- the Mockito agent is the mockito-core jar of the module's own test classpath,
+                 so its version is the one the module's BOM chose. The property is set by
+                 the goal 'properties' of maven-dependency-plugin below. A module with tests
+                 but without mockito-core leaves the property unresolved, and the test JVM
+                 does not start. Every module here gets mockito-core through test-utils. -->
+            <argLine>@{jacoco.agent} -Xshare:off -Duser.timezone=Europe/Vienna -javaagent:${org.mockito:mockito-core:jar}</argLine>
             <!-- deterministic order, see the failsafe configuration above -->
             <runOrder>alphabetical</runOrder>
           </configuration>
-          <dependencies>
-            <dependency>
-              <groupId>org.mockito</groupId>
-              <artifactId>mockito-core</artifactId>
-              <version>${mockito.version}</version>
-            </dependency>
-          </dependencies>
         </plugin>
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
@@ -270,6 +229,21 @@
       </plugins>
     </pluginManagement>
     <plugins>
+      <plugin>
+        <!-- sets one property per dependency of the module, named groupId:artifactId:type
+             and holding the path of the jar. Surefire reads the one of mockito-core -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <version>3.8.1</version>
+        <executions>
+          <execution>
+            <id>paths-of-the-dependencies</id>
+            <goals>
+              <goal>properties</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>com.diffplug.spotless</groupId>
         <artifactId>spotless-maven-plugin</artifactId>
