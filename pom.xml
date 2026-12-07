@@ -234,7 +234,7 @@
              and holding the path of the jar. Surefire reads the one of mockito-core -->
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-dependency-plugin</artifactId>
-        <version>3.8.1</version>
+        <version>3.11.0</version>
         <executions>
           <execution>
             <id>paths-of-the-dependencies</id>
