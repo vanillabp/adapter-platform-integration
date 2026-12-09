@@ -46,6 +46,8 @@ public class SuppressOutputExtensionTest {
 
   private static final String WHAT_THE_STARTUP_PRINTED = "the application context coming up";
 
+  private static final String WHY_THE_CONTEXT_DID_NOT_START = "APPLICATION FAILED TO START, and why";
+
   private static final String WHAT_THE_PASSING_TEST_PRINTED = "what the only test of the class printed";
 
   private static final String WHAT_WAS_PRINTED_AFTER_THE_LAST_TEST = "the last word of the class";
@@ -135,6 +137,26 @@ public class SuppressOutputExtensionTest {
         whereTheStartupIs < whereTheTestIs,
         "what came up before the first test is expected at the top of the block, "
             + "in the order in which it was printed");
+
+  }
+
+  @Test
+  @DisplayName("A context which does not start shows what it printed")
+  public void aContextWhichDoesNotStartShowsWhatItPrinted() {
+
+    final var console = new ByteArrayOutputStream();
+
+    final var failingRun = withTheConsoleReplacedBy(console, () -> run(ContextDoesNotStart.class));
+
+    assertEquals(1, failingRun.getTotalFailureCount(), "the class was expected to fail");
+    assertTrue(
+        readAll(console).contains(WHY_THE_CONTEXT_DID_NOT_START),
+        () -> """
+            The application context did not start, so the test failed before its beforeEach \
+            and its afterEach. Spring logs why it did not start, often only there and not in \
+            the exception, and the red build hid those lines. This is everything the console got:
+            %s"""
+            .formatted(readAll(console)));
 
   }
 
@@ -332,6 +354,35 @@ public class SuppressOutputExtensionTest {
         final ExtensionContext context) {
 
       System.out.println(WHAT_THE_STARTUP_PRINTED);
+
+    }
+
+  }
+
+  /**
+   * Fails the way a {@code @SpringBootTest} fails whose application context does not start:
+   * the extension which builds the context logs why and throws before the test's beforeEach.
+   */
+  @ExtendWith(SuppressOutputExtension.class)
+  @ExtendWith(FailsToStartTheContext.class)
+  static class ContextDoesNotStart {
+
+    @Test
+    public void neverRuns() {
+    }
+
+  }
+
+  /** Stands in for the Spring extension when the context does not start. */
+  static class FailsToStartTheContext implements TestInstancePostProcessor {
+
+    @Override
+    public void postProcessTestInstance(
+        final Object testInstance,
+        final ExtensionContext context) {
+
+      System.out.println(WHY_THE_CONTEXT_DID_NOT_START);
+      throw new IllegalStateException("Failed to load ApplicationContext");
 
     }
 

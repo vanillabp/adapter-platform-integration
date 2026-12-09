@@ -23,7 +23,7 @@ import org.junit.jupiter.api.extension.ExtensionContext.Store;
  * whether it looks for a sentence or for its absence. {@link CapturedOutput} says which
  * is which.
  */
-public class SuppressOutputExtension implements BeforeAllCallback, AfterAllCallback, BeforeEachCallback, AfterEachCallback, ParameterResolver {
+public class SuppressOutputExtension implements BeforeAllCallback, AfterAllCallback, BeforeEachCallback, AfterEachCallback, TestWatcher, ParameterResolver {
 
   /**
    * Hides the output of background threads after all tests have finished. With this
@@ -57,6 +57,14 @@ public class SuppressOutputExtension implements BeforeAllCallback, AfterAllCallb
   private ByteArrayOutputStream classLevelErrBuffer;
   private CapturedOutput capturedOutput;
   private boolean theFirstTestHasBegun;
+
+  /**
+   * Whether afterEach ran for the test which just finished. It does not run when the test
+   * fails before its beforeEach, for example when Spring cannot start its application
+   * context. Then {@link #testFailed} replays what the start printed, because the reason
+   * is often only in that output and not in the exception.
+   */
+  private boolean afterEachRanForThisTest;
   private String outputBeforeTheFirstTest;
 
   /**
@@ -155,6 +163,61 @@ public class SuppressOutputExtension implements BeforeAllCallback, AfterAllCallb
       final ExtensionContext context) {
 
     stopCapture(context, false);
+    afterEachRanForThisTest = true;
+
+  }
+
+  @Override
+  public void testFailed(
+      final ExtensionContext context,
+      final Throwable cause) {
+
+    if (!afterEachRanForThisTest) {
+      replayWhatTheFailedStartPrinted();
+    }
+    afterEachRanForThisTest = false;
+
+  }
+
+  @Override
+  public void testSuccessful(
+      final ExtensionContext context) {
+
+    afterEachRanForThisTest = false;
+
+  }
+
+  @Override
+  public void testAborted(
+      final ExtensionContext context,
+      final Throwable cause) {
+
+    afterEachRanForThisTest = false;
+
+  }
+
+  /**
+   * The test failed before its beforeEach, so neither beforeEach nor afterEach saw it. What
+   * was printed since the last test, for example the log of an application context which did
+   * not start, is still in the buffers of the running test. It is replayed once and then
+   * moves to the class level like the output of any other test.
+   */
+  private void replayWhatTheFailedStartPrinted() {
+
+    final var printed = allBuffer == null ? "" : allBuffer.toString();
+    if (printed.isBlank()) {
+      return;
+    }
+    final var console = consoleBehind(originalOut);
+    console.println("----------- Captured Output -----------");
+    if (theFirstTestHasBegun) {
+      // Without a first test, the buffers of the running test hold everything since beforeAll.
+      replayWhatWasPrintedBeforeTheFirstTest(console);
+    }
+    console.println(printed);
+    console.println("---------------------------------------");
+    carryOverToClassLevelBuffers();
+    resetTestLevelBuffers();
 
   }
 
