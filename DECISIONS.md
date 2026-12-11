@@ -3577,6 +3577,10 @@ to exist.
 yet. Since 2026-10-10 every repository with a `DECISIONS.md` has a copy and the CI job, so the
 paragraph was removed.*
 
+*Since 2026-12-11 the script lives once in
+[maven-release-parent](https://github.com/vanillabp/maven-release-parent#shared-build-files), and no
+repository keeps a copy. Its self test runs there.*
+
 ### 105. A message an adapter asserts on is published as a phrase, and the adapter reads it from there
 
 Two findings of `DeployedProcessVersionsCheck` were reworded when the platform moved its startup

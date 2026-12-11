@@ -71,7 +71,7 @@ jobs:
       # A pull request builds with it too, so it tests with the Maven that main publishes
       # with. Remove this step once a plugin version stages a clean bundle under Maven 3.10.
       - name: Use Maven 3.9
-        uses: ./.github/actions/use-maven
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
       - uses: actions/setup-java@v6
         with:
           java-version: 25
@@ -91,7 +91,7 @@ jobs:
             maven-${{ hashFiles('**/pom.xml') }}-
             maven-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
-      - uses: ./.github/actions/forget-cached-snapshots
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
       # 'install' and not 'install verify': install runs every phase verify has, so
       # naming both made Maven walk two lifecycles per module. The tests noticed and
       # skipped their second run, the compiler did not, so every javac warning was
@@ -157,7 +157,7 @@ jobs:
       # cache holds third-party artifacts and our releases.
       - name: Keep our own snapshots out of the Maven cache
         if: github.ref == 'refs/heads/main'
-        uses: ./.github/actions/forget-cached-snapshots
+        uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
       # The key comes from the restore step: the build can write POMs under target, and
       # hashFiles would then give a different key here.
       - uses: actions/cache/save@v6
@@ -208,7 +208,7 @@ jobs:
             maven-${{ hashFiles('**/pom.xml') }}-
             maven-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
-      - uses: ./.github/actions/forget-cached-snapshots
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
       # the deployment modules of both extensions are named explicitly: an extension's
       # augmentation part is not a dependency of the application, so '-am' alone would
       # leave them to be resolved from the snapshot repository - and the build step under
