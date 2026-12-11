@@ -56,7 +56,7 @@ jobs:
           # the baseline is a commit or a tag of the history
           fetch-depth: 0
       - name: Use Maven 3.9
-        uses: ./.github/actions/use-maven
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
       - uses: actions/setup-java@v6
         with:
           java-version: 25
@@ -71,7 +71,7 @@ jobs:
           restore-keys: |
             maven-${{ hashFiles('**/pom.xml') }}-
             maven-
-      - uses: ./.github/actions/forget-cached-snapshots
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
       - name: Choose the baseline
         id: baseline
         env:

@@ -45,7 +45,7 @@ What is left of the find is the pattern. A reader which answers "everything in t
 soon as the table holds something else. The two outbox readers next to it deserve the same check
 before anything is added to their tables.
 
-## `bin/check-decision-citations.sh` reports itself in this development container, and not in CI
+## `check-decision-citations.sh` reports itself in this development container, and not in CI
 
 Found on 2026-10-03. It is a side effect of the environment, not a real break. The script leaves
 itself out by comparing `readlink -f` of each candidate with the path it computed for itself. It
@@ -57,3 +57,6 @@ clean `origin/main` does the same. A GitHub runner does not, because `CDPATH` is
 So a red run of this script on a developer machine means nothing until `CDPATH= bin/...` gives the
 same result. `cd -- "$(dirname "$0")"` with `CDPATH=` in front of it would remove the difference.
 The other scripts under `bin` which compute a path the same way deserve the same check.
+
+Settled on 2026-12-11. The script lives in `vanillabp/maven-release-parent` now. It leaves files out
+by their name, so `CDPATH` no longer matters.

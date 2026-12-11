@@ -275,8 +275,10 @@ fine.
 
 Two javadoc blocks in a row are the gap which neither tool sees. Javadoc keeps the last block before
 an element and drops the earlier ones without a word. So a comment which somebody wrote and kept up
-to date appears nowhere. `bin/check-orphaned-javadoc.sh` finds that shape. A block it reports
-describes something, usually the element next to it. So move it back there, and do not delete it.
+to date appears nowhere.
+[`check-orphaned-javadoc.sh`](https://github.com/vanillabp/maven-release-parent#shared-build-files)
+finds that shape. A block it reports describes something, usually the element next to it. So move it
+back there, and do not delete it.
 
 Neither check sees the same name written as prose, and neither says whether a sentence is true. So
 the rest has no tooling, on purpose. A lint over words like "never" or "always" gives noise and a
@@ -311,13 +313,14 @@ the brackets escaped, the escaped form is long, and the formatter breaks it over
 citations written like that survived the story which numbered their decisions. They stayed in the
 tree for weeks, because a search reads one line at a time.
 
-`bin/check-decision-citations.sh` does not. It joins every line with the ones after it, and it takes
-off the leading `*` of a continued comment. So a wrapped citation is one string again. The script
-reports three things: a spelling which is not the file name, a file which is gone because the
-decision got its number, and a number which no entry of `DECISIONS.md` has. `--self-test` wraps a
-citation of each kind over two lines and checks that the script still finds them. Both run on every
-pull request. Write an example in a document with a placeholder where the number goes, because the
-check reads an example as a citation.
+[`check-decision-citations.sh`](https://github.com/vanillabp/maven-release-parent#shared-build-files)
+does not. It joins every line with the ones after it, and it takes off the leading `*` of a
+continued comment. So a wrapped citation is one string again. The script reports three things: a
+spelling which is not the file name, a file which is gone because the decision got its number, and a
+number which no entry of `DECISIONS.md` has. Its self test runs in `maven-release-parent`. It wraps
+a citation of each kind over two lines and checks that the script still finds them. The script runs
+on every pull request. Write an example in a document with a placeholder where the number goes,
+because the check reads an example as a citation.
 
 ## A change names who has to follow
 
@@ -366,8 +369,12 @@ taken your decision number while you were writing. Once a pull request is merged
 a `see decision 7` in a Java file on GitHub any more:
 
 ```bash
-bin/check-decision-numbers.sh
+script=$(curl -fsSL https://raw.githubusercontent.com/vanillabp/maven-release-parent/main/.github/scripts/check-decision-numbers.sh) && bash -c "$script"
 ```
+
+All VanillaBP repositories share this script. It lives in
+[maven-release-parent](https://github.com/vanillabp/maven-release-parent#shared-build-files). The
+other check scripts run with the same command and their own name.
 
 Two workflows answer a pull request. *Build and publish snapshots* builds and tests everything. It
 publishes nothing from a branch, on purpose: there is one snapshot version per module, so a branch

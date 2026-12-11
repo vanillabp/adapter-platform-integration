@@ -146,8 +146,12 @@ on GitHub, and nobody can change a `see decision 21` in a Java file there.
 The check:
 
 ```bash
-bin/check-decision-numbers.sh
+script=$(curl -fsSL https://raw.githubusercontent.com/vanillabp/maven-release-parent/main/.github/scripts/check-decision-numbers.sh) && bash -c "$script"
 ```
+
+All VanillaBP repositories share this script. It lives in
+[maven-release-parent](https://github.com/vanillabp/maven-release-parent#shared-build-files). The
+other check scripts run with the same command and their own name.
 
 The script reports and changes nothing. By hand it is:
 
@@ -174,13 +178,13 @@ outside the branch has seen the number. So correcting it costs no more than the 
 Check every other running number the same way. The story prompts are such a series. They are kept
 outside this repository, so check them where they are kept.
 
-After you renumber, run `bin/check-decision-citations.sh`. It says whether each of your citations
-still points at something.
+After you renumber, run `check-decision-citations.sh`. It says whether each of your citations still
+points at something.
 
-`bin/check-orphaned-javadoc.sh` finds a javadoc block which stands directly in front of a second
-one. Javadoc drops such a block without a word, so its text appears nowhere. Run the script when
-you wrote or moved a comment. If it reports a block, move the block back onto the element it
-describes. Do not delete it.
+`check-orphaned-javadoc.sh` finds a javadoc block which stands directly in front of a second one.
+Javadoc drops such a block without a word, so its text appears nowhere. Run the script when you
+wrote or moved a comment. If it reports a block, move the block back onto the element it describes.
+Do not delete it.
 
 ## The extension double exists twice
 
@@ -201,15 +205,14 @@ Where a name can carry the reason, the name is the better fix. Where it cannot, 
 in its own words and complete where it stands. Only what several places have to carry becomes an
 entry in the log.
 
-A citation of a numbered entry is the whole phrase `decision 7 in the repository's DECISIONS.md`.
-A decision which still waits for its number is cited by its file,
-`DECISIONS.pending/<story>.md`, in javadoc inside a `{@code}` tag. That is the only way to write
-it, so the story which numbers the decision finds every citation with one search. A number in
-angle brackets is not a citation any more. Javadoc wants the brackets escaped, the formatter then
-breaks the escaped form over two lines, and a search which reads lines walks past it.
-`bin/check-decision-citations.sh` finds all of that, wrapped or not, and it runs on every pull
-request. An example in a document writes a placeholder where the number goes, because the check
-cannot tell an example from a citation.
+A citation of a numbered entry is the whole phrase `decision 7 in the repository's DECISIONS.md`. A
+decision which still waits for its number is cited by its file, `DECISIONS.pending/<story>.md`, in
+javadoc inside a `{@code}` tag. That is the only way to write it, so the story which numbers the
+decision finds every citation with one search. A number in angle brackets is not a citation any
+more. Javadoc wants the brackets escaped, the formatter then breaks the escaped form over two lines,
+and a search which reads lines walks past it. `check-decision-citations.sh` finds all of that,
+wrapped or not, and it runs on every pull request. An example in a document writes a placeholder
+where the number goes, because the check cannot tell an example from a citation.
 
 Commit messages and pull-request descriptions may cite whatever they like. They record a point in
 time themselves.
