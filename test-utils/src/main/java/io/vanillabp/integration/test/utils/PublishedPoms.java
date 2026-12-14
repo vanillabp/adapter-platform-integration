@@ -41,6 +41,13 @@ import org.w3c.dom.Element;
  * copies. A copy drifts. This check is only worth something if it still runs in two
  * years.
  * <p>
+ * This class or {@link PublishedPom}: use this class for a rule which every module of a
+ * repository has to keep. One test per repository calls it, and it walks all modules at
+ * once. Use {@link PublishedPom} for a promise which belongs to one module, such as the
+ * exact version of one dependency, no parent, or the addresses of the repository. That
+ * module's own test calls it, and it reads only that module's flattened POM. A repository
+ * may call both.
+ * <p>
  * The caller brings two things. The first is the name of the file its modules publish.
  * It differs per repository and is explained below. The second is the list of its own
  * tools, each as {@code groupId:artifactId}. That list is not built in, because only the

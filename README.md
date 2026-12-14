@@ -136,6 +136,9 @@ These are the top-level modules, by directory name:
    It also holds `PublishedPoms`. Every VanillaBP repository calls this assertion to check what its
    published POMs hand an application. The repository names the file its modules publish and the
    tools of its own build. The javadoc of that class says why.<br>
+   `PublishedPom` checks the flattened POM of one module: the exact version of a dependency, no
+   parent, the addresses of the repository, and nothing about where the artifact is deployed. A
+   module's own test calls it. The javadoc of both classes says which one to use when.<br>
    `PhaseTwoOutboxReader` is where a test asks what the phase-two outbox holds. It reads the
    entries, their state, their attempts and what each call belongs to. It reads the payloads next to
    them. It also writes the few things a test has to write: an entry which is due now, an entry which
