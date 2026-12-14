@@ -33,8 +33,8 @@
 
   <modules>
     <module>bom</module>
-    <!-- a parent only: it builds nothing, but it is published like every other POM here,
-         because each shared module names it as its parent -->
+    <!-- a parent only: it builds nothing and is not published, because the published POM
+         of a shared module names no parent -->
     <module>shared-parent</module>
     <module>test-utils</module>
     <module>schema</module>
@@ -78,12 +78,11 @@
          application on Java 21 keeps working. Raising this number shuts such an
          application out, so raise it deliberately and say so in UPGRADE.md. -->
     <version.java>21</version.java>
-    <!-- A platform version stands in the POM which imports that platform's BOM and not
-         here. A consumer resolves that import out of the published file, and a property
-         defined further up is gone for it the day that POM stops defining the property.
-         Quarkus is in quarkus-integration/pom.xml and bpms-double/quarkus/pom.xml, Spring
-         Boot in spring-boot-integration/pom.xml and bpms-double/spring-boot/pom.xml. Keep
-         the two of one platform in sync. -->
+    <!-- A platform version stands in the POM which imports that platform's BOM, next to
+         the import which reads it, and not here. This POM imports neither BOM. Quarkus is
+         in quarkus-integration/pom.xml and bpms-double/quarkus/pom.xml, Spring Boot in
+         spring-boot-integration/pom.xml and bpms-double/spring-boot/pom.xml. Keep the two
+         of one platform in sync. -->
     <!-- Both platform BOMs manage Lombok, and this version beats them on purpose. The
          compiler reads Lombok from the annotation processor path below, which needs a
          version of its own, and the jar on the compile path has to be the same one. -->
@@ -101,6 +100,12 @@
          the distance between a passing build and the rule is readable without opening
          the report -->
     <coverage.rule>90</coverage.rule>
+    <!-- Keeps a parent POM out of Maven Central, see central-publishing-maven-plugin below.
+         Each parent POM of this repository sets it to its own artifactId, this one
+         included. A module inherits the value of its nearest parent. That does no
+         harm: the plugin compares the value with the artifactId of the module it runs in,
+         and a module is never its own parent. -->
+    <central.publishing.excluded>adapter-platform-integration</central.publishing.excluded>
   </properties>
 
   <!-- Every module inherits this POM, the Spring Boot modules and the Quarkus modules alike.
@@ -162,6 +167,26 @@
                 <version>${lombok.version}</version>
               </path>
             </annotationProcessorPaths>
+          </configuration>
+        </plugin>
+        <plugin>
+          <!-- What the profile 'central-portal' of the release parent and the profile
+               'publish-snapshots' below run in the deploy phase, for a snapshot and for a
+               release alike. It gathers every module of the reactor into one upload.
+               A module which is not published sets 'skip.central.release'. That property
+               cannot keep a parent POM out, because every module below the parent would
+               inherit it. So a parent POM names itself in 'central.publishing.excluded'
+               instead.
+               A parent POM need not be published. The published POM of a module names no
+               parent, see flatten-maven-plugin below. And Sonatype limits how many files
+               the namespace io.vanillabp may publish in a month. Every file comes with a
+               signature and with checksums, so a parent POM costs a release several. -->
+          <groupId>org.sonatype.central</groupId>
+          <artifactId>central-publishing-maven-plugin</artifactId>
+          <configuration>
+            <excludeArtifacts>
+              <excludeArtifact>${central.publishing.excluded}</excludeArtifact>
+            </excludeArtifacts>
           </configuration>
         </plugin>
         <plugin>
@@ -344,6 +369,51 @@
             <goals>
               <goal>prepare-agent</goal>
             </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- The POM an application reads is written here, and it stands on its own. The mode
+           'oss' writes every version out, drops the parent and with it our
+           dependencyManagement, and keeps what Maven Central asks for: name, description,
+           license, developers, scm.
+           So no parent POM of this repository has to be published, see
+           central-publishing-maven-plugin above. And what an application resolves comes
+           from the module alone, not from a chain of parents it never sees.
+           The BOM does not inherit this POM, so it is not flattened. It has to keep its
+           dependencyManagement, which is all it hands an application, and the mode 'oss'
+           would drop it. -->
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>flatten-maven-plugin</artifactId>
+        <version>1.10.1</version>
+        <configuration>
+          <updatePomFile>true</updatePomFile>
+          <flattenMode>oss</flattenMode>
+          <!-- version 1.10.0 moved the file into target. PublishedPomsTest of the migration
+               adapter, and PublishedPom of test-utils in other repositories, read it from
+               the directory of the module. -->
+          <outputDirectory>${project.basedir}</outputDirectory>
+          <pomElements>
+            <!-- where we deploy is nothing an application can act on. Today only the profile
+                 'publish-snapshots' names a repository, and this keeps it out of the
+                 published POMs. -->
+            <distributionManagement>remove</distributionManagement>
+          </pomElements>
+        </configuration>
+        <executions>
+          <execution>
+            <id>flatten</id>
+            <goals>
+              <goal>flatten</goal>
+            </goals>
+            <phase>process-resources</phase>
+          </execution>
+          <execution>
+            <id>flatten-clean</id>
+            <goals>
+              <goal>clean</goal>
+            </goals>
+            <phase>clean</phase>
           </execution>
         </executions>
       </plugin>

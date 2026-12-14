@@ -169,7 +169,9 @@ These are the top-level modules, by directory name:
     `load-harness` and `coverage-gate`. It holds the versions of the libraries these modules use, at
     the older of the two versions which the Spring Boot BOM and the Quarkus BOM manage. So the shared
     code uses only API which both platforms have. A Spring Boot module or a Quarkus module never
-    inherits it, and takes every version from the BOM of its own platform.
+    inherits it, and takes every version from the BOM of its own platform. Like every parent POM of
+    this repository, it is not published. The flatten plugin writes the POM a module publishes. That
+    POM names every version itself and has no parent.
 
 ### Implementation
 
