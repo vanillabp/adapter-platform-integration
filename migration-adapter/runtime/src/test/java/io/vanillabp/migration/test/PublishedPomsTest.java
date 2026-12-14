@@ -34,8 +34,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * BOM, a Quarkus module the Quarkus BOM, and the root POM takes neither. A module which gets
  * both builds with versions the other platform chose.
  * <p>
- * This repository writes no flattened POM. So an application reads the same
- * {@code pom.xml} as a reviewer, and the check reads it too.
+ * This repository publishes the POM which the flatten plugin writes, so the first two checks
+ * read that file. It is what an application resolves. A module which has not written the file
+ * yet in this run, because it comes later in the reactor, is read from its source POM. The
+ * third check reads the source POMs in any case, because only they name the parents and the
+ * imports.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class PublishedPomsTest {
@@ -55,7 +58,7 @@ public class PublishedPomsTest {
   public void noPomHandsAnApplicationAToolOfTheBuild() {
 
     PublishedPoms
-        .ofTheRepositoryUnderTest(PublishedPoms.THE_SOURCE_POM)
+        .ofTheRepositoryUnderTest(PublishedPoms.THE_FLATTENED_POM)
         .handAnApplicationNoToolOfTheBuild(TOOLS_OF_THIS_BUILD);
 
   }
@@ -65,7 +68,7 @@ public class PublishedPomsTest {
   public void noPomHandsAnApplicationAPropertyInsteadOfAValue() {
 
     PublishedPoms
-        .ofTheRepositoryUnderTest(PublishedPoms.THE_SOURCE_POM)
+        .ofTheRepositoryUnderTest(PublishedPoms.THE_FLATTENED_POM)
         .handAnApplicationNoPropertyInsteadOfAValue();
 
   }
@@ -75,7 +78,7 @@ public class PublishedPomsTest {
   public void noModuleGetsTheBomsOfBothPlatforms() {
 
     PublishedPoms
-        .ofTheRepositoryUnderTest(PublishedPoms.THE_SOURCE_POM)
+        .ofTheRepositoryUnderTest(PublishedPoms.THE_FLATTENED_POM)
         .onlyOnePlatformBomPerModule();
 
   }

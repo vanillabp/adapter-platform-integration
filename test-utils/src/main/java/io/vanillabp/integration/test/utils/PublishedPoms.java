@@ -66,7 +66,8 @@ import org.w3c.dom.Element;
  * flattened file shows both forms of the mistake at once. The source file shows neither.
  * Where a module writes no flattened file, its source POM is read, because that is what
  * such a module publishes. The flatten plugin leaves a module of packaging {@code pom}
- * alone.
+ * alone, unless the repository sets {@code updatePomFile}. A module which does not run the
+ * plugin at all, such as a BOM with a parent of its own, writes no flattened file either.
  * <p>
  * A failure reports two things separately. A declaration which reaches an application is
  * a defect in that module. An {@code optional} entry in a {@code dependencyManagement} is
@@ -173,8 +174,8 @@ public final class PublishedPoms {
         published.add(file);
         modulesWhichWroteTheFile++;
       } else {
-        // A module of packaging 'pom' publishes its source POM, because the flatten
-        // plugin skips such a module.
+        // Such a module publishes its source POM: either it does not run the flatten
+        // plugin, or it is of packaging 'pom' and the plugin skips it by default.
         published.add(module);
       }
     }

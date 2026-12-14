@@ -60,3 +60,6 @@ build/
 
 # Scratch output of a local verification run
 .logs/
+
+# Written by flatten-maven-plugin, the POM which is published
+.flattened-pom.xml
