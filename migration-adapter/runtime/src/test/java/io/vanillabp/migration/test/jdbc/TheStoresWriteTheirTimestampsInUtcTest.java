@@ -25,7 +25,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
 
 import io.vanillabp.integration.adapter.migration.config.PhaseTwoOutboxProperties;
 import io.vanillabp.integration.adapter.migration.delivery.JdbcConnectionAccess;
@@ -40,6 +41,7 @@ import io.vanillabp.integration.adapter.migration.processservice.PhaseTwoRouter;
 import io.vanillabp.integration.spi.PhaseOperation;
 import io.vanillabp.integration.spi.PhaseTwoCall;
 import io.vanillabp.integration.spi.TaskDelivery;
+import io.vanillabp.integration.test.utils.ContainerImages;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension.SuppressBackgroundOutput;
 
@@ -87,7 +89,7 @@ public class TheStoresWriteTheirTimestampsInUtcTest {
   /**
    * Started at the first test which needs it, and only where Docker runs.
    */
-  private static PostgreSQLContainer<?> postgres;
+  private static PostgreSQLContainer postgres;
 
   /**
    * A database the stores write into, and a way to open a connection to it.
@@ -127,7 +129,7 @@ public class TheStoresWriteTheirTimestampsInUtcTest {
     return () -> {
       synchronized (TheStoresWriteTheirTimestampsInUtcTest.class) {
         if (postgres == null) {
-          postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+          postgres = new PostgreSQLContainer(DockerImageName.parse(ContainerImages.POSTGRESQL));
           postgres.start();
         }
       }
