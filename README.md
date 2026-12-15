@@ -149,7 +149,10 @@ These are the top-level modules, by directory name:
    `MongoPhaseTwoOutboxReader` does the same for an application on MongoDB. It works on the database
    which a Spring Boot template or a Quarkus client hands it. It answers the same questions about
    entries and payloads, and it writes the entries a test has to plant. It takes the collection names
-   and the three status values from the platform classes which declare them.
+   and the three status values from the platform classes which declare them.<br>
+   `Await` waits in a test until a condition holds, and fails with a message which says what it
+   waited for. `CapturedOutput` uses it to wait for a sentence in the output. A test waits where
+   another thread brings about what it checks.
 7. **bpms-double:**<br>
    The BPMS double, a fake BPMS for tests. It is published, so a repository outside this one can
    start a VanillaBP application in a test without a real BPMS. The platform's own tests run against
