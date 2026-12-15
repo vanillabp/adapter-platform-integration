@@ -18,6 +18,8 @@ import io.vanillabp.integration.adapter.spi.AggregateSyncMode;
 import io.vanillabp.integration.adapter.spi.WorkflowAggregateSync.PathVerdict;
 import io.vanillabp.integration.adapter.spi.WorkflowAggregateSync.PathVerdict.Kind;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 import io.vanillabp.spi.service.NoSyncWithBPMS;
 import io.vanillabp.spi.service.SyncWithBPMS;
 import lombok.Getter;
@@ -1109,7 +1111,7 @@ public class AggregateSyncSupportTest {
       final Class<?> workflowAggregateClass) {
 
     testee.validateSyncModel(workflowAggregateClass);
-    return io.vanillabp.migration.test.startup.WhatWasFound.entries(findings);
+    return StartupFindingsReader.findingsOf(findings).stream().map(StartupFinding::entry).toList();
 
   }
 

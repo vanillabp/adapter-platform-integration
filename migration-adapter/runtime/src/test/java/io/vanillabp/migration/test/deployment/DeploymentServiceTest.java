@@ -52,6 +52,8 @@ import io.vanillabp.integration.adapter.spi.AddressedSystem;
 import io.vanillabp.integration.extension.spi.ExtensionWiringService;
 import io.vanillabp.integration.extension.spi.runtime.SuspendedWorkflowFound;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 
 @ExtendWith(SuppressOutputExtension.class)
 @ExtendWith(MockitoExtension.class)
@@ -81,7 +83,11 @@ public class DeploymentServiceTest {
    */
   private java.util.List<String> reported() {
 
-    return io.vanillabp.migration.test.startup.WhatWasFound.messages(lastProperties.startupFindings());
+    return StartupFindingsReader
+        .findingsOf(lastProperties.startupFindings())
+        .stream()
+        .map(StartupFinding::message)
+        .toList();
 
   }
 
@@ -90,10 +96,13 @@ public class DeploymentServiceTest {
    */
   private java.util.List<String> reportedWarnings() {
 
-    return io.vanillabp.migration.test.startup.WhatWasFound
-        .messages(
-            lastProperties.startupFindings(),
-            io.vanillabp.integration.adapter.migration.startup.StartupFindings.Severity.WARNING);
+    return StartupFindingsReader
+        .findingsOf(lastProperties.startupFindings())
+        .stream()
+        .filter(finding -> finding
+            .severity() == io.vanillabp.integration.adapter.migration.startup.StartupFindings.Severity.WARNING)
+        .map(StartupFinding::message)
+        .toList();
 
   }
 

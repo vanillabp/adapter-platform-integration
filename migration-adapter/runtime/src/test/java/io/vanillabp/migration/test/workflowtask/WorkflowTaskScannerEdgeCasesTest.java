@@ -25,6 +25,8 @@ import io.vanillabp.integration.adapter.spi.WorkflowAwareness;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 import io.vanillabp.spi.service.MultiInstanceElement;
 import io.vanillabp.spi.service.MultiInstanceIndex;
 import io.vanillabp.spi.service.TaskEvent;
@@ -798,7 +800,8 @@ public class WorkflowTaskScannerEdgeCasesTest {
         final Object bean) {
 
       register(serviceClass, bean);
-      return io.vanillabp.migration.test.startup.WhatWasFound.entries(properties.startupFindings());
+      return StartupFindingsReader.findingsOf(properties.startupFindings()).stream().map(StartupFinding::entry)
+          .toList();
 
     }
 

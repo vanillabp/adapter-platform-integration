@@ -27,6 +27,8 @@ import io.vanillabp.integration.extension.spi.handler.HandlerContract;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 import lombok.Getter;
 
 /**
@@ -281,7 +283,7 @@ public class AHandlerWhichMaySaveIsWarnedAboutTest {
                 type -> null,
                 processServiceOf(workflowAggregateClass)));
     return new ArrayList<>(
-        io.vanillabp.migration.test.startup.WhatWasFound.entries(properties.startupFindings()));
+        StartupFindingsReader.findingsOf(properties.startupFindings()).stream().map(StartupFinding::entry).toList());
 
   }
 

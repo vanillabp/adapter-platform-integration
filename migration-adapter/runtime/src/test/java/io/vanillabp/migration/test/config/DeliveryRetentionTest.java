@@ -13,6 +13,8 @@ import io.vanillabp.integration.adapter.migration.config.DeliveryProperties;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import io.vanillabp.integration.adapter.migration.config.PhaseTwoOutboxProperties;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 
 /**
  * One number used to govern two windows. The outbound window then ended with the dispatch,
@@ -211,7 +213,8 @@ public class DeliveryRetentionTest {
     properties.setPrioritizedAdapters(java.util.List.of("dummy"));
     properties.validateProperties(java.util.List.of("dummy"), java.util.List.of("test-module"));
     reported
-        .append(io.vanillabp.migration.test.startup.WhatWasFound.text(properties.startupFindings()))
+        .append(StartupFindingsReader.findingsOf(properties.startupFindings()).stream().map(StartupFinding::entry)
+            .collect(java.util.stream.Collectors.joining("\n")))
         .append('\n');
 
   }

@@ -35,6 +35,8 @@ import io.vanillabp.integration.spi.TaskDelivery;
 import io.vanillabp.integration.spi.TaskDeliveryLog;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 import io.vanillabp.spi.service.TaskException;
 import io.vanillabp.spi.service.WorkflowTask;
 import lombok.Getter;
@@ -730,7 +732,7 @@ public class InboundIdempotencyTest {
       final Runnable work) {
 
     work.run();
-    return io.vanillabp.migration.test.startup.WhatWasFound.entries(properties.startupFindings());
+    return StartupFindingsReader.findingsOf(properties.startupFindings()).stream().map(StartupFinding::entry).toList();
 
   }
 

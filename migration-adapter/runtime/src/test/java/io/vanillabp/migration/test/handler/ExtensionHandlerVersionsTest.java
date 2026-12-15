@@ -41,6 +41,8 @@ import io.vanillabp.integration.extension.spi.handler.HandlerContract;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 import io.vanillabp.spi.service.TaskParam;
 
 /**
@@ -99,9 +101,7 @@ public class ExtensionHandlerVersionsTest {
                 .map(ILoggingEvent::getFormattedMessage),
             // what a check of the start found goes into the collection of the start, not
             // into a line of its own
-            io.vanillabp.migration.test.startup.WhatWasFound
-                .entries(lastProperties.startupFindings())
-                .stream())
+            StartupFindingsReader.findingsOf(lastProperties.startupFindings()).stream().map(StartupFinding::entry))
         .collect(java.util.stream.Collectors.joining("\n"));
 
   }

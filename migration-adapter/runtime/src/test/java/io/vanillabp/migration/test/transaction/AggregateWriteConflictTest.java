@@ -32,6 +32,8 @@ import io.vanillabp.integration.spi.AggregatePersistenceAware;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.spi.VersionAttribute;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 import io.vanillabp.spi.service.WorkflowTask;
 import lombok.Getter;
 
@@ -463,7 +465,8 @@ public class AggregateWriteConflictTest {
     work.run();
     messages
         .addAll(
-            io.vanillabp.migration.test.startup.WhatWasFound.entries(lastProperties.startupFindings()));
+            StartupFindingsReader.findingsOf(lastProperties.startupFindings()).stream().map(StartupFinding::entry)
+                .toList());
 
   }
 

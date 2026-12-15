@@ -20,7 +20,8 @@ import io.vanillabp.integration.adapter.migration.startup.StartupFindings.Severi
 import io.vanillabp.integration.adapter.spi.expressions.ExpressionPlace;
 import io.vanillabp.integration.adapter.spi.expressions.ModelExpression;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
-import io.vanillabp.migration.test.startup.WhatWasFound;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 
 /**
  * What an expression of a BPMN model costs, and about which expressions it is worth saying
@@ -71,13 +72,15 @@ public class ModelExpressionCheckTest {
 
   private List<String> warnings() {
 
-    return WhatWasFound.messages(findings, Severity.WARNING);
+    return StartupFindingsReader.findingsOf(findings).stream().filter(finding -> finding.severity() == Severity.WARNING)
+        .map(StartupFinding::message).toList();
 
   }
 
   private List<String> notices() {
 
-    return WhatWasFound.messages(findings, Severity.NOTICE);
+    return StartupFindingsReader.findingsOf(findings).stream().filter(finding -> finding.severity() == Severity.NOTICE)
+        .map(StartupFinding::message).toList();
 
   }
 
@@ -95,7 +98,7 @@ public class ModelExpressionCheckTest {
                     expression("Flow_Big", "${shippedAsBigItem}"),
                     expression("Activity_Items", "${itemIds}")));
 
-    assertTrue(WhatWasFound.messages(findings).isEmpty(), findings.findings().toString());
+    assertTrue(StartupFindingsReader.findingsOf(findings).isEmpty(), findings.findings().toString());
 
   }
 
@@ -224,7 +227,7 @@ public class ModelExpressionCheckTest {
             PROCESS,
             List.of(expression("Flow_Express", "${order.shipping.express}")));
 
-    assertTrue(WhatWasFound.messages(findings).isEmpty(), findings.findings().toString());
+    assertTrue(StartupFindingsReader.findingsOf(findings).isEmpty(), findings.findings().toString());
 
   }
 
@@ -238,7 +241,7 @@ public class ModelExpressionCheckTest {
               MODULE,
               PROCESS,
               List.of(expression("Flow_Express", "${order.shipping.express}")));
-      assertTrue(WhatWasFound.messages(findings).isEmpty(), findings.findings().toString());
+      assertTrue(StartupFindingsReader.findingsOf(findings).isEmpty(), findings.findings().toString());
     }
 
   }
@@ -292,7 +295,7 @@ public class ModelExpressionCheckTest {
             PROCESS,
             List.of(ModelExpression.of("Flow_Empty", ExpressionPlace.SEQUENCE_FLOW_CONDITION, "   ")));
 
-    assertTrue(WhatWasFound.messages(findings).isEmpty(), findings.findings().toString());
+    assertTrue(StartupFindingsReader.findingsOf(findings).isEmpty(), findings.findings().toString());
 
   }
 
