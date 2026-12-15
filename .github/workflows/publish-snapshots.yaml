@@ -46,16 +46,20 @@ env:
   # as they were.
   VBP_SNAPSHOTS_PROFILE: "${{ vars.VANILLABP_SNAPSHOTS_FROM == 'github-packages' && '-Psnapshots-from-github-packages' || '' }}"
   VBP_PACKAGES_READ_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-concurrency:
-  # two pushes to main must not publish at the same time, and the later one has to
-  # finish rather than be cancelled: it carries the newer artifacts
-  # a run started by hand publishes nothing and has its own group, so it can never take the
-  # place of a push which waits
-  group: publish-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-by-hand' || '' }}
-  cancel-in-progress: false
+# The concurrency groups sit on the jobs and not on the workflow. A group on the workflow
+# holds until the last job of the run has ended. Once the pages deploy below hung, and its
+# run stayed open for 18 hours. Every later push to main waited behind it and published
+# nothing, although the snapshots of that run were out long before.
 jobs:
   publish:
     runs-on: ubuntu-latest
+    concurrency:
+      # two pushes to main must not publish at the same time, and the later one has to
+      # finish rather than be cancelled: it carries the newer artifacts
+      # a run started by hand publishes nothing and has its own group, so it can never take
+      # the place of a push which waits
+      group: publish-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-by-hand' || '' }}
+      cancel-in-progress: false
     permissions:
       contents: read
       # writes the snapshots to GitHub Packages of this repository and reads those of the
@@ -244,6 +248,16 @@ jobs:
         run: ./quarkus-integration/integration-tests/native-image-tests/target/*-runner
   deploy-coverage-report:
     if: "${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch }}"
+    # A group of its own, so a pages deploy never holds back the next publish. The newer
+    # report replaces the older one anyway, so a newer deploy cancels one which still runs
+    # or waits for a runner.
+    concurrency:
+      group: pages-${{ github.ref }}
+      cancel-in-progress: true
+    # The deploys of the 30 pushes to main before 2026-12-15 took 44 seconds at most. A
+    # deploy which hangs ends after ten minutes. The time a job waits for a runner does not count here,
+    # which is why the group above matters as well.
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: "${{ steps.deployment.outputs.page_url }}"
