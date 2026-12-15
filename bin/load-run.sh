@@ -124,7 +124,10 @@ image="${POSTGRESQL_IMAGE:-postgres:16-alpine}"
 container="vanillabp-load-run-$$"
 docker run -d --rm --name "$container" -e POSTGRES_PASSWORD=load -p 127.0.0.1::5432 "$image" >/dev/null
 trap 'docker rm -f "$container" >/dev/null 2>&1 || true; git worktree remove --force "$work_dir/baseline-src" >/dev/null 2>&1 || true' EXIT
-timeout 60 bash -c "until docker exec $container pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done"
+# Ask over TCP, not over the socket. On its first start the image runs a temporary server
+# which listens only on the socket, stops it, and then starts the real one. A check over
+# the socket can catch the temporary server, and the first createdb then finds no server.
+timeout 60 bash -c "until docker exec $container pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do sleep 1; done"
 port="$(docker port "$container" 5432/tcp | head -1 | sed 's/.*://')"
 
 run_round() {
