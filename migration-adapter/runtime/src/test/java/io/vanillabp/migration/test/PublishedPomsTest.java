@@ -6,6 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import io.vanillabp.integration.test.utils.PublishedPom;
 import io.vanillabp.integration.test.utils.PublishedPoms;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -39,9 +40,18 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * yet in this run, because it comes later in the reactor, is read from its source POM. The
  * third check reads the source POMs in any case, because only they name the parents and the
  * imports.
+ * <p>
+ * The fourth assertion is about the addresses in the POM of this module. Maven appends the
+ * name of each module to the url and the scm addresses it inherits, and such an address opens
+ * nothing. This module inherits them through two parents, like the published modules of both
+ * platforms. So if the root POM stops switching the appending off, this module shows it too.
+ * The BOM does not inherit the root POM and writes its addresses out itself.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class PublishedPomsTest {
+
+  /** The one address every artifact of this repository names, whichever module it is. */
+  private static final String REPOSITORY = "https://github.com/vanillabp/adapter-platform-integration";
 
   /**
    * The tools which translate the source. Each one is read by javac and by nothing which
@@ -80,6 +90,16 @@ public class PublishedPomsTest {
     PublishedPoms
         .ofTheRepositoryUnderTest(PublishedPoms.THE_FLATTENED_POM)
         .onlyOnePlatformBomPerModule();
+
+  }
+
+  @Test
+  @DisplayName("the published POM of this module names an address which opens")
+  public void thePublishedPomNamesAnAddressWhichOpens() {
+
+    PublishedPom
+        .ofTheModuleUnderTest()
+        .pointsAt(REPOSITORY);
 
   }
 
