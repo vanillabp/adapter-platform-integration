@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" child.project.url.inherit.append.path="false" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
   <parent>
@@ -13,7 +13,17 @@
   <packaging>pom</packaging>
   <name>VanillaBP adapter platform integration</name>
   <description>Platform integrations for the VanillaBP SPI: the platform-neutral migration adapter plus its Spring Boot and Quarkus integrations.</description>
-  <url>https://www.vanillabp.io</url>
+  <!-- Every artifact of this repository points at the repository itself. A child inherits
+       this address and the three <scm> ones with its own name appended, unless it is told
+       not to. So the artifact 'vanillabp-spring-boot-integration' named
+       'https://www.vanillabp.io/spring-boot-integration-parent/vanillabp-spring-boot-integration',
+       and there is no page there. Since the flatten mode is 'oss', every published POM
+       carries its own copy of these addresses. The four 'inherit.append.path' attributes
+       turn the appending off: one on <project> above for this address, three on <scm>
+       below. The repository root is one address for every artifact, and it still works
+       when a module is renamed or moved. PublishedPomsTest of the migration adapter reads
+       the addresses back out of a published POM. -->
+  <url>https://github.com/vanillabp/adapter-platform-integration</url>
 
   <licenses>
     <license>
@@ -57,7 +67,7 @@
     <module>test-coverage-report</module>
   </modules>
 
-  <scm>
+  <scm child.scm.connection.inherit.append.path="false" child.scm.developerConnection.inherit.append.path="false" child.scm.url.inherit.append.path="false">
     <connection>scm:git:https://github.com/vanillabp/adapter-platform-integration.git</connection>
     <developerConnection>scm:git:https://github.com/vanillabp/adapter-platform-integration.git</developerConnection>
     <url>https://github.com/vanillabp/adapter-platform-integration/tree/main</url>

@@ -23,6 +23,11 @@
   <name>VanillaBP BOM</name>
   <description>Aligned versions of all VanillaBP artifacts an application uses. BPMS adapters are NOT part of this BOM - they are released independently and are added as explicit dependencies.</description>
 
+  <!-- The addresses are written here because the parent is the release parent, see above.
+       Inherited, they would name the repository of the release parent, with the name of
+       this artifact appended. -->
+  <url>https://github.com/vanillabp/adapter-platform-integration</url>
+
   <licenses>
     <license>
       <name>Apache License, Version 2.0</name>
@@ -38,6 +43,12 @@
       <organizationUrl>https://www.phactum.at</organizationUrl>
     </developer>
   </developers>
+
+  <scm>
+    <connection>scm:git:https://github.com/vanillabp/adapter-platform-integration.git</connection>
+    <developerConnection>scm:git:https://github.com/vanillabp/adapter-platform-integration.git</developerConnection>
+    <url>https://github.com/vanillabp/adapter-platform-integration/tree/main</url>
+  </scm>
 
   <properties>
     <!-- Keep in sync with the property of the same name in the aggregator pom. The
