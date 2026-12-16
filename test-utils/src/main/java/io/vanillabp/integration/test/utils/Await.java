@@ -11,8 +11,8 @@ import java.util.function.Supplier;
  * Much of what a VanillaBP test checks happens on another thread: a job worker, a poller, the
  * second phase of a call. So the state the test wants to see often arrives a little after the
  * event the test waited for. A test which reads that state at once is green on a quiet machine
- * and red on a busy build server. Waiting first is the cure, and this class is the one place
- * which does it.
+ * and red on a busy build server. Waiting first is the cure, and this class is the place in
+ * the platform which does it.
  * <p>
  * A wait is a guard, never the assertion itself. The timeout is generous on purpose. A slow
  * machine then makes a test slower, not red. To wait for a sentence in the captured output, use
