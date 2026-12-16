@@ -121,7 +121,7 @@ public final class ErrorCodesReachingTheEngine {
   }
 
   /**
-   * The places which hand an error code to the engine as the caller wrote it.
+   * The places which hand an error code to the engine without scoping it.
    *
    * @param repositoryRoot The repository's root directory
    * @param commands The ways in which the adapter hands an error code to the engine
