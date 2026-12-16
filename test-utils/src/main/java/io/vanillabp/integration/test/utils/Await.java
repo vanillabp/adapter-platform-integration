@@ -125,10 +125,19 @@ public final class Await {
       final Duration timeout) {
 
     return timeout.toMillis() % 1000 == 0
-        ? timeout.toSeconds()
-            + " seconds"
-        : timeout.toMillis()
-            + " milliseconds";
+        ? count(timeout.toSeconds(), "second")
+        : count(timeout.toMillis(), "millisecond");
+
+  }
+
+  private static String count(
+      final long number,
+      final String unit) {
+
+    return number
+        + " "
+        + unit
+        + (number == 1 ? "" : "s");
 
   }
 
