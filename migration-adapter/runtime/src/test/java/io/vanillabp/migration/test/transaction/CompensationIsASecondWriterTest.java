@@ -20,6 +20,8 @@ import io.vanillabp.integration.adapter.spi.workflowtask.BpmnTaskSpec;
 import io.vanillabp.integration.adapter.spi.workflowtask.CompensationSpec;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 import io.vanillabp.spi.service.WorkflowTask;
 import lombok.Getter;
 
@@ -218,9 +220,7 @@ public class CompensationIsASecondWriterTest {
         .validateTaskWiring(
             MODULE, PROCESS, List.of(new BpmnTaskSpec(FIRST_HANDLER, "cancelBooking")));
     registry.reportCompensation(MODULE, PROCESS, compensations);
-    return io.vanillabp.migration.test.startup.WhatWasFound
-        .entries(properties.startupFindings())
-        .stream()
+    return StartupFindingsReader.findingsOf(properties.startupFindings()).stream().map(StartupFinding::entry)
         .filter(entry -> entry.contains("hold more than one token"))
         .toList();
 

@@ -15,7 +15,8 @@ import io.vanillabp.integration.adapter.migration.config.AdapterConfigProperties
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import io.vanillabp.integration.adapter.migration.config.WorkflowModuleAdapterProperties;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
-import io.vanillabp.migration.test.startup.WhatWasFound;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 
 /**
  * An application which lets its outbox sleep watches its database next, and this is the
@@ -55,7 +56,8 @@ public class WhatStaysAwakeTest {
       properties.getOutbox().setPollInterval(pollInterval);
     }
     properties.validateProperties(List.of(adapterType), List.of("a-module"));
-    reported = WhatWasFound.text(properties.startupFindings());
+    reported = StartupFindingsReader.findingsOf(properties.startupFindings()).stream().map(StartupFinding::entry)
+        .collect(java.util.stream.Collectors.joining("\n"));
 
   }
 

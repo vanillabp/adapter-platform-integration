@@ -28,6 +28,8 @@ import io.vanillabp.integration.adapter.migration.config.WorkflowAdapterProperti
 import io.vanillabp.integration.adapter.migration.config.WorkflowModuleAdapterProperties;
 import io.vanillabp.integration.adapter.spi.NameClashAvoidance;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -273,9 +275,7 @@ public class MigrationAdapterPropertiesTest {
     properties.validateProperties(adaptersLoaded, List.of("test-module"));
 
     assertTrue(
-        io.vanillabp.migration.test.startup.WhatWasFound
-            .messages(properties.startupFindings())
-            .stream()
+        StartupFindingsReader.findingsOf(properties.startupFindings()).stream().map(StartupFinding::message)
             .anyMatch(message -> message.startsWith("""
                 Found properties for workflow modules
                   vanillabp.workflow-modules.fake-module
@@ -332,8 +332,7 @@ public class MigrationAdapterPropertiesTest {
     properties.validateProperties(List.of("adapter2"), List.of("test-module"));
 
     assertTrue(
-        io.vanillabp.migration.test.startup.WhatWasFound
-            .messages(properties.startupFindings())
+        StartupFindingsReader.findingsOf(properties.startupFindings()).stream().map(StartupFinding::message).toList()
             .contains(
                 """
                     Found only one VanillaBP adapter 'adapter-test' configured. Please ensure the properties

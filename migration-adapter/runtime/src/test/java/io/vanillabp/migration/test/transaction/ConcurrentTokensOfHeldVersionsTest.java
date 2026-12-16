@@ -23,6 +23,8 @@ import io.vanillabp.integration.adapter.spi.version.ProcessVersionCatalog;
 import io.vanillabp.integration.adapter.spi.workflowtask.BpmnTaskSpec;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 import io.vanillabp.spi.service.WorkflowTask;
 import lombok.Getter;
 
@@ -358,9 +360,7 @@ public class ConcurrentTokensOfHeldVersionsTest {
       final Runnable work) {
 
     work.run();
-    return io.vanillabp.migration.test.startup.WhatWasFound
-        .entries(properties.startupFindings())
-        .stream()
+    return StartupFindingsReader.findingsOf(properties.startupFindings()).stream().map(StartupFinding::entry)
         .filter(entry -> entry.contains("hold more than one token"))
         .toList();
 

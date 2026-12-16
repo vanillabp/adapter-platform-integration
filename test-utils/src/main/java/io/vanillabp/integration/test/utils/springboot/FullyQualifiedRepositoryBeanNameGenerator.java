@@ -2,7 +2,6 @@ package io.vanillabp.integration.test.utils.springboot;
 
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.AnnotationBeanNameGenerator;
-import org.springframework.lang.NonNull;
 
 /**
  * Names a Spring Data repository bean after its full class name, not its simple name. A
@@ -21,7 +20,6 @@ public class FullyQualifiedRepositoryBeanNameGenerator extends AnnotationBeanNam
   public FullyQualifiedRepositoryBeanNameGenerator() {
   }
 
-  @NonNull
   @Override
   protected String buildDefaultBeanName(
       final BeanDefinition definition) {

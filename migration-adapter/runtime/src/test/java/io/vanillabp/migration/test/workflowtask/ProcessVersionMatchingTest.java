@@ -36,6 +36,8 @@ import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 import io.vanillabp.spi.service.BpmnProcess;
 import io.vanillabp.spi.service.BpmsStartTrigger;
 import io.vanillabp.spi.service.TaskParam;
@@ -210,7 +212,8 @@ public class ProcessVersionMatchingTest {
       final Runnable work) {
 
     work.run();
-    return io.vanillabp.migration.test.startup.WhatWasFound.entries(lastProperties.startupFindings());
+    return StartupFindingsReader.findingsOf(lastProperties.startupFindings()).stream().map(StartupFinding::entry)
+        .toList();
 
   }
 

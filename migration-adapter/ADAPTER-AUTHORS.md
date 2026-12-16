@@ -933,6 +933,12 @@ A finding which is reported after the block was written goes into the log where 
 refusal is then written, not thrown, because the start it was meant to stop is over by then. See
 decision 97 in the repository's `DECISIONS.md`.
 
+A test of your adapter asserts a finding as one entry, not as a string. `StartupFindingsReader` of
+`test-utils` returns the findings of a start, each with its severity, topic, scope and message. Read
+them while the application is still open, from its `MigrationAdapterProperties`. Then assert the
+scope and the message of the same finding. A test which searches the output for both halves on their
+own passes when they come from two different findings, and many findings name your adapter id.
+
 ## 4. The promises a probe makes
 
 The election walks the prioritized adapters and stops at the first `ACTIVE`. So it is exactly as

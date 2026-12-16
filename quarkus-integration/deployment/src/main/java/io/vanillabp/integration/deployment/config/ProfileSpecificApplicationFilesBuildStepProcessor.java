@@ -5,13 +5,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 
 import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.annotations.Produce;
 import io.quarkus.deployment.builditem.ApplicationArchivesBuildItem;
+import io.quarkus.deployment.pkg.NativeConfig;
 import io.quarkus.deployment.pkg.builditem.ArtifactResultBuildItem;
-import io.quarkus.deployment.pkg.steps.NativeOrNativeSourcesBuild;
 import io.quarkus.runtime.configuration.ConfigUtils;
 import lombok.extern.slf4j.Slf4j;
 
@@ -62,7 +63,7 @@ public class ProfileSpecificApplicationFilesBuildStepProcessor {
    *
    * @param applicationArchives The archives of this Quarkus build
    */
-  @BuildStep(onlyIf = NativeOrNativeSourcesBuild.class)
+  @BuildStep(onlyIf = NativeImageBuild.class)
   @Produce(ArtifactResultBuildItem.class)
   void warnAboutFilesTheImageWillNotHonor(
       final ApplicationArchivesBuildItem applicationArchives) {
@@ -71,6 +72,33 @@ public class ProfileSpecificApplicationFilesBuildStepProcessor {
         profileSpecificApplicationFiles(applicationArchives),
         ConfigUtils.getProfiles())
         .ifPresent(log::warn);
+
+  }
+
+  /**
+   * True while Quarkus builds a native image, or the sources for one. This is what the
+   * deprecated {@code NativeOrNativeSourcesBuild} of Quarkus answers. Quarkus deprecated it
+   * because a build may one day produce more than one kind of output, and named nothing in its
+   * place. So the condition reads the native configuration itself. Quarkus builds this class
+   * and hands it that configuration.
+   */
+  private static class NativeImageBuild implements BooleanSupplier {
+
+    private final NativeConfig nativeConfig;
+
+    NativeImageBuild(
+        final NativeConfig nativeConfig) {
+
+      this.nativeConfig = nativeConfig;
+
+    }
+
+    @Override
+    public boolean getAsBoolean() {
+
+      return nativeConfig.enabled();
+
+    }
 
   }
 

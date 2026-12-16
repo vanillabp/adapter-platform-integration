@@ -597,7 +597,7 @@ public class ProcessServiceBuildStepProcessor {
                     .toList()))
             : WorkflowServiceBelongsOnAClass.foundOnAnInterface(
                 declaringClass.name().toString(),
-                classNamesOf(index.getAllKnownImplementors(declaringClass.name()))))
+                classNamesOf(index.getAllKnownImplementations(declaringClass.name()))))
         .collect(java.util.stream.Collectors.joining("\n")));
 
   }
