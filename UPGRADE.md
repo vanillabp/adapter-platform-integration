@@ -44,6 +44,9 @@ Configuration and data:
 
 Your code:
 
+- Start the application with `SpringApplication`, because
+  [`ModuleAndWorkerAwareSpringApplication` is gone](#moduleandworkerawarespringapplication-is-gone).
+  Its default profile `local` and the worker id `workerId` are now your own configuration.
 - The [`ProcessService` overloads which took a message object](#three-processservice-overloads-are-gone)
   are gone, so name the message instead.
 - Before you [remove `@Transactional`](#remove-transactional-from-workflow-services), make sure no
@@ -338,6 +341,62 @@ declares. Take a `VANILLABP_*` variable whose id segment matches nothing configu
 startup with a message, because it looks like an override but is none.
 
 ### Your code
+
+#### `ModuleAndWorkerAwareSpringApplication` is gone
+
+In version 1 the main class started the application with `ModuleAndWorkerAwareSpringApplication`
+from `io.vanillabp:spring-boot-support`. Version 2 has no such class, so a main class which still
+uses it does not compile. Start the application with Spring Boot's own `SpringApplication`:
+
+```java
+public static void main(String... args) {
+  SpringApplication.run(MyApplication.class, args);
+}
+```
+
+The class did four things on top of `SpringApplication`. Here is what replaces each of them.
+
+**The worker id.** The class read `WORKER_ID` from the environment, then the system properties
+`WORKER_ID` and `workerId`. With the profile `local` it fell back to `local`, and without it the
+start failed. It put the value into the property `workerId`. Nothing in VanillaBP 2 reads that
+property. The Camunda 8 adapter 1.x named its job workers after it. The Camunda 8 adapter 2.0 names
+each job worker `vanillabp-<adapter id>-<job type>` and asks for no worker id. If your own code
+reads `workerId`, set it in your configuration. These two files give you the old behaviour. A start
+without a worker id fails as soon as something reads the property:
+
+```yaml
+# application.yaml
+workerId: ${WORKER_ID}
+```
+
+```yaml
+# application-local.yaml
+workerId: local
+```
+
+The Business Cockpit server is an application of its own. It still reads `workerId` when it takes
+events from Kafka, and its start tells you so.
+
+**The profile `local`.** When no profile was active, the class activated `local`. Spring Boot does
+the same with `spring.profiles.default`. It applies only while no profile is active.
+
+**The simulation profiles.** In the same case the class also activated a profile for each file in
+`config/` whose name contains `simulation`. The profile was the part of the file name after the
+workflow module id, so `config/loan-approval-simulation.yaml` activated `simulation`. Version 2
+still reads such a file as soon as its profile is active. So name the profile next to `local`:
+
+```yaml
+# application.yaml
+spring:
+  profiles:
+    default: local, simulation
+```
+
+**The parent profiles.** A profile `x-y-z` also activated `x-y` and `x`. The parents came first, so
+the values of `x-y-z` won over theirs. Spring Boot does not do this. Name the parents yourself, in
+the same order: `SPRING_PROFILES_ACTIVE=x,x-y,x-y-z`. A profile group
+(`spring.profiles.group.x-y-z: x-y, x`) activates them as well. But Spring Boot puts the members of
+a group after the group itself. So there the values of `x` and `x-y` win over the values of `x-y-z`.
 
 #### Three `ProcessService` overloads are gone
 
