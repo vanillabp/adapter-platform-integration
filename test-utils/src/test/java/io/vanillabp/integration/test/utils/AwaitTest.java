@@ -73,6 +73,28 @@ public class AwaitTest {
   }
 
   @Test
+  @DisplayName("A wait which times out after one unit names it in the singular")
+  public void aWaitOfOneUnitUsesTheSingular() {
+
+    final var afterOneMillisecond = assertThrows(
+        AssertionError.class,
+        () -> Await.until(() -> false, Duration.ofMillis(1), "the flag which nobody sets"));
+    final var afterOneSecond = assertThrows(
+        AssertionError.class,
+        () -> Await.until(() -> false, Duration.ofSeconds(1), "the flag which nobody sets"));
+
+    assertTrue(
+        afterOneMillisecond.getMessage().startsWith("Waited 1 millisecond for "),
+        () -> "the message has to say '1 millisecond', but it is: "
+            + afterOneMillisecond.getMessage());
+    assertTrue(
+        afterOneSecond.getMessage().startsWith("Waited 1 second for "),
+        () -> "the message has to say '1 second', but it is: "
+            + afterOneSecond.getMessage());
+
+  }
+
+  @Test
   @DisplayName("A wait which times out reports what it saw at the end")
   public void aWaitWhichTimesOutReportsWhatItSaw() {
 
