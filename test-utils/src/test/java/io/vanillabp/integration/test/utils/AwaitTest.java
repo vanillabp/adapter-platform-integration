@@ -114,6 +114,124 @@ public class AwaitTest {
   }
 
   @Test
+  @DisplayName("A wait with an interval ends once another thread makes the condition true")
+  public void aWaitWithAnIntervalEndsOnceTheConditionIsTrue() throws Exception {
+
+    final var done = new AtomicBoolean();
+    final var worker = startDelayed(() -> done.set(true));
+
+    Await.until(done::get, Await.DEFAULT_TIMEOUT, Duration.ofMillis(250), "the worker to set the flag");
+
+    assertTrue(done.get(), "the wait returned before the condition was true");
+    worker.join();
+
+  }
+
+  @Test
+  @DisplayName("A wait with an interval checks no more often than the interval")
+  public void aWaitWithAnIntervalChecksNoMoreOftenThanTheInterval() {
+
+    final var checks = new AtomicInteger();
+
+    assertThrows(
+        AssertionError.class,
+        () -> Await.until(
+            () -> checks.incrementAndGet() < 0,
+            Duration.ofMillis(1000),
+            Duration.ofMillis(300),
+            "a condition which stays false"));
+
+    // At once, after 300, 600 and 900 milliseconds, and once more at the deadline. A busy
+    // machine sleeps longer and checks less often, so only the upper bound is safe to test.
+    // With the default interval of 100 milliseconds there would be about ten checks.
+    assertTrue(
+        checks.get() <= 5,
+        () -> "a wait of one second which checks every 300 milliseconds checks at most five times, but it checked "
+            + checks.get()
+            + " times");
+
+  }
+
+  @Test
+  @DisplayName("A wait does not sleep past its timeout when the interval is longer")
+  public void aWaitDoesNotSleepPastItsTimeout() {
+
+    final var checks = new AtomicInteger();
+    final var startedAt = System.nanoTime();
+
+    final var error = assertThrows(
+        AssertionError.class,
+        () -> Await.until(
+            () -> checks.incrementAndGet() < 0,
+            Duration.ofMillis(200),
+            Duration.ofSeconds(30),
+            "a condition which stays false"));
+
+    final var waited = Duration.ofNanos(System.nanoTime() - startedAt);
+    assertTrue(
+        waited.compareTo(Duration.ofSeconds(10)) < 0,
+        () -> "a wait of 200 milliseconds must not sleep the whole interval of 30 seconds, but it took "
+            + waited);
+    assertTrue(
+        checks.get() == 2,
+        () -> "the condition has to be checked at once and once more when the time is up, but it was checked "
+            + checks.get()
+            + " times");
+    assertTrue(
+        error.getMessage().startsWith("Waited 200 milliseconds for "),
+        () -> "the message has to name the timeout and not the interval, but it is: "
+            + error.getMessage());
+
+  }
+
+  @Test
+  @DisplayName("A wait with an interval which times out reports what it saw at the end")
+  public void aWaitWithAnIntervalReportsWhatItSaw() {
+
+    final var error = assertThrows(
+        AssertionError.class,
+        () -> Await.until(
+            () -> false,
+            Duration.ofMillis(200),
+            Duration.ofMillis(50),
+            "the row to be completed",
+            () -> "the row is still open"));
+
+    assertTrue(
+        error.getMessage().contains("the row is still open"),
+        () -> "the message has to say what the test saw, but it is: "
+            + error.getMessage());
+
+  }
+
+  @Test
+  @DisplayName("A wait refuses an interval of zero or less")
+  public void aWaitRefusesAnIntervalOfZeroOrLess() {
+
+    final var checks = new AtomicInteger();
+
+    final var zero = assertThrows(
+        IllegalArgumentException.class,
+        () -> Await.until(() -> checks.incrementAndGet() > 0, Duration.ofSeconds(1), Duration.ZERO, "anything"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> Await.until(
+            () -> checks.incrementAndGet() > 0,
+            Duration.ofSeconds(1),
+            Duration.ofMillis(-1),
+            "anything"));
+
+    assertTrue(
+        zero.getMessage().contains("PT0S"),
+        () -> "the message has to name the interval it got, but it is: "
+            + zero.getMessage());
+    assertTrue(
+        checks.get() == 0,
+        "a wait with a wrong interval has to fail before it checks the condition");
+
+  }
+
+  @Test
   @DisplayName("An interrupted wait fails and keeps the interrupt")
   public void anInterruptedWaitFailsAndKeepsTheInterrupt() {
 

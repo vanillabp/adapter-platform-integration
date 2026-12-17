@@ -17,6 +17,11 @@ import java.util.function.Supplier;
  * A wait is a guard, never the assertion itself. The timeout is generous on purpose. A slow
  * machine then makes a test slower, not red. To wait for a sentence in the captured output, use
  * {@link CapturedOutput#awaitInAll(String)} or {@link CapturedOutput#awaitInAllOfThisTest(String)}.
+ * <p>
+ * A wait checks its condition every 100 milliseconds unless the caller names an interval. That
+ * suits a condition which reads memory or a local database. A condition which asks a BPMS
+ * cluster should name a longer interval. Ten questions a second put load on the cluster and on
+ * its exporter, and the export is often the very thing the test waits for.
  */
 public final class Await {
 
@@ -28,10 +33,11 @@ public final class Await {
   public static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(1);
 
   /**
-   * How long a wait sleeps between two checks of its condition. Short enough that a test does
-   * not wait much longer than needed, and long enough that the check does not keep a CPU busy.
+   * How long a wait sleeps between two checks of its condition when the caller names no
+   * interval. Short enough that a test does not wait much longer than needed, and long enough
+   * that the check does not keep a CPU busy.
    */
-  private static final Duration POLL_INTERVAL = Duration.ofMillis(100);
+  public static final Duration DEFAULT_INTERVAL = Duration.ofMillis(100);
 
   private Await() {
   }
@@ -97,6 +103,70 @@ public final class Await {
       final String whatIsAwaited,
       final Supplier<String> whatWasSeen) {
 
+    until(condition, timeout, DEFAULT_INTERVAL, whatIsAwaited, whatWasSeen);
+
+  }
+
+  /**
+   * Waits up to the given timeout until the condition is true, and checks it no more often than
+   * the given interval.
+   * <p>
+   * Name an interval when each check costs something, for example when it asks a BPMS cluster.
+   *
+   * @param condition What the test waits for. It is checked at once and then again after each
+   *        interval.
+   * @param timeout How long to wait at most
+   * @param interval How long to sleep between two checks. It has to be longer than zero. The
+   *        last sleep is cut short, so the condition is checked once more when the time is up.
+   * @param whatIsAwaited What the condition means, in words. The failure message starts with it.
+   * @throws AssertionError if the condition is still false after the timeout, or if the thread
+   *         is interrupted while it waits
+   * @throws IllegalArgumentException if the interval is zero or negative
+   */
+  public static void until(
+      final BooleanSupplier condition,
+      final Duration timeout,
+      final Duration interval,
+      final String whatIsAwaited) {
+
+    until(condition, timeout, interval, whatIsAwaited, null);
+
+  }
+
+  /**
+   * Waits up to the given timeout until the condition is true, and checks it no more often than
+   * the given interval. If it never becomes true, the failure message also says what the test
+   * saw at the end.
+   * <p>
+   * Name an interval when each check costs something, for example when it asks a BPMS cluster.
+   * See {@link #until(BooleanSupplier, Duration, String, Supplier)} for why a wait which can go
+   * red where nobody watches should hand over {@code whatWasSeen}.
+   *
+   * @param condition What the test waits for. It is checked at once and then again after each
+   *        interval.
+   * @param timeout How long to wait at most
+   * @param interval How long to sleep between two checks. It has to be longer than zero. The
+   *        last sleep is cut short, so the condition is checked once more when the time is up.
+   * @param whatIsAwaited What the condition means, in words. The failure message starts with it.
+   * @param whatWasSeen The state at the end of the wait, in words, or {@code null} to report
+   *        none
+   * @throws AssertionError if the condition is still false after the timeout, or if the thread
+   *         is interrupted while it waits
+   * @throws IllegalArgumentException if the interval is zero or negative
+   */
+  public static void until(
+      final BooleanSupplier condition,
+      final Duration timeout,
+      final Duration interval,
+      final String whatIsAwaited,
+      final Supplier<String> whatWasSeen) {
+
+    if (interval.isZero() || interval.isNegative()) {
+      // A wait without a pause would keep a CPU busy and, for a condition which asks a
+      // cluster, flood the cluster. Both are worse than a test which fails at once.
+      throw new IllegalArgumentException("The interval of a wait has to be longer than zero, but it is "
+          + interval);
+    }
     final var deadline = System.nanoTime() + timeout.toNanos();
     while (!condition.getAsBoolean()) {
       if (System.nanoTime() - deadline >= 0) {
@@ -109,7 +179,10 @@ public final class Await {
                 + whatWasSeen.get()));
       }
       try {
-        Thread.sleep(POLL_INTERVAL);
+        // Never sleep past the deadline. Otherwise a long interval stretches the wait beyond
+        // its timeout, and the condition is not checked once more at the end.
+        final var untilTheDeadline = Duration.ofNanos(Math.max(0, deadline - System.nanoTime()));
+        Thread.sleep(untilTheDeadline.compareTo(interval) < 0 ? untilTheDeadline : interval);
       } catch (InterruptedException e) {
         // Somebody wants the test to stop, a JUnit timeout for example. The flag stays set,
         // so the code above this wait sees the interrupt as well.
