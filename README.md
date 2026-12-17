@@ -152,7 +152,8 @@ These are the top-level modules, by directory name:
    and the three status values from the platform classes which declare them.<br>
    `Await` waits in a test until a condition holds, and fails with a message which says what it
    waited for. `CapturedOutput` uses it to wait for a sentence in the output. A test waits where
-   another thread brings about what it checks.<br>
+   another thread brings about what it checks. A wait which asks a BPMS cluster names how often it
+   may ask, so the cluster is not asked ten times a second.<br>
    `ErrorCodesReachingTheEngine` reads the main sources of an adapter. It reports each place which
    hands a BPMN error code to the engine without the scoping helper. The adapter names the calls
    which do that, and the check stays the same for all adapters.<br>
