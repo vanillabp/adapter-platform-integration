@@ -163,6 +163,24 @@ builds against the snapshot builds against an older platform than the one on `ma
 names the run, an excerpt of the log and the commit the published snapshot was built from. A further
 red push comments on the same issue, and the next push which publishes closes it.
 
+That report comes after a push, so it misses a push which started no run, a cancelled run and a
+report which itself failed. So the workflow *Daily check of the published snapshot* compares the
+head of `main` once a day with what is really published. It reads the newest run of the job
+`publish`, and the time stamp of the snapshot of `vanillabp-bom` in Maven Central and in GitHub
+Packages. It runs no tests. A green day writes only the summary of its run. A red publish or an
+old snapshot goes into the same issue as above. Every text and every summary starts with the time
+of the check and a table with one row per thing it read. Something it could not read is a row
+which says so, and a day on which it could not read everything opens an issue of its own.
+
+Maven Central limits the requests of the runners, and answers with 429 above the limit.
+[`.github/maven/REQUESTS-TO-MAVEN-CENTRAL.md`](./.github/maven/REQUESTS-TO-MAVEN-CENTRAL.md) says
+where the workflows ask Central, why the Maven cache does not always help, and what keeps the
+requests low. The jobs of *Build and publish snapshots* name in their summary how many files the
+cache lacked.
+
+`spi-for-java` publishes its snapshots in the same way, but it needs no such check: this
+repository and every adapter pin a release of it, so no build reads its snapshot.
+
 The workflows publish the same snapshots to GitHub Packages of this repository as well, with the
 profile `publish-snapshots` of the root POM, and only where the Actions variable `VANILLABP_PUBLISH`
 is `true`. The vanillabp organization sets it, a fork does not have it. Once the organization sets

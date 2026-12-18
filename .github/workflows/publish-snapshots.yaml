@@ -96,6 +96,11 @@ jobs:
             maven-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
       - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # The cache brings files with the times they had when the cache was written. So every
+      # file of the local repository which is newer than this mark was fetched by this job,
+      # and the last step of the job counts them, see .github/maven/report-fetched-artifacts.sh.
+      - name: Mark the moment the cache was restored
+        run: touch "$RUNNER_TEMP/maven-cache-restored"
       # 'install' and not 'install verify': install runs every phase verify has, so
       # naming both made Maven walk two lifecycles per module. The tests noticed and
       # skipped their second run, the compiler did not, so every javac warning was
@@ -127,6 +132,11 @@ jobs:
           MAVEN_PASSWORD: "${{ secrets.MAVEN_CENTRAL_PORTAL_TOKEN_PW }}"
           GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
           CI: false
+      # How many requests to Maven Central the cache did not save in this job. It runs also
+      # when the build failed, because a 429 of Central is exactly the case to measure.
+      - name: Count what Maven fetched past the cache
+        if: always()
+        run: .github/maven/report-fetched-artifacts.sh "$RUNNER_TEMP/maven-cache-restored"
       # what a failing test printed is in these reports, and for the modules booting a
       # Quarkus application in the test JVM it is ONLY there: their output is redirected
       # to file because that boot logs into a log context no extension reaches.
@@ -198,6 +208,12 @@ jobs:
       packages: read
     steps:
       - uses: actions/checkout@v7
+      # The same Maven as the job 'publish', so both jobs resolve and repeat a refused request
+      # in the same way. This job used to run with the Maven 3.10 of the runner image, which
+      # did not read the settings of .mvn/maven.config then, and a 429 of Maven Central ended
+      # it within a minute.
+      - name: Use Maven 3.9
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
       - uses: actions/setup-java@v6
         with:
           java-version: 25
@@ -213,6 +229,9 @@ jobs:
             maven-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
       - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # see the same step of the job 'publish'
+      - name: Mark the moment the cache was restored
+        run: touch "$RUNNER_TEMP/maven-cache-restored"
       # the deployment modules of both extensions are named explicitly: an extension's
       # augmentation part is not a dependency of the application, so '-am' alone would
       # leave them to be resolved from the snapshot repository - and the build step under
@@ -246,6 +265,10 @@ jobs:
       - name: Boot the native image without a profile
         if: matrix.built-with == ''
         run: ./quarkus-integration/integration-tests/native-image-tests/target/*-runner
+      # see the same step of the job 'publish'
+      - name: Count what Maven fetched past the cache
+        if: always()
+        run: .github/maven/report-fetched-artifacts.sh "$RUNNER_TEMP/maven-cache-restored"
   deploy-coverage-report:
     if: "${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch }}"
     # A group of its own, so a pages deploy never holds back the next publish. The newer

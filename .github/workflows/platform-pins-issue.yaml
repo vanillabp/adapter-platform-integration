@@ -1,0 +1,270 @@
+name: Daily state of the platform pins
+# Adapters do not only come from the VanillaBP team. A team which maintains an adapter of its
+# own pins a version of this platform, and we cannot see their repository. So they have to learn
+# by themselves that their pin is old. Their own Renovate or Dependabot is the normal way. This
+# workflow adds a second one: one issue in this repository which stays open for good. Anybody
+# can subscribe to it, without asking anybody, and nobody here keeps a list of other
+# repositories.
+#
+# Once a day it reads the version of the newest release on Maven Central, and the versions this
+# platform promises to the outside, once at the tag of that release and once on main:
+#
+# - quarkus.version and spring-boot.version: the integrations are compiled against them, so
+#   they are the lowest version an adapter or an application may bring.
+# - vanillabp.oldest-part.version: raising it ends the startup of every application with an
+#   older adapter or extension, see decision 71 in the repository's DECISIONS.md.
+# - testcontainers.version: the published test-utils brings it as a test dependency.
+# - liquibase.version: the schema changelog runs in the process of the application.
+# - spi-for-java.version: while main names a snapshot of it, the row says "follows the
+#   release", because a snapshot compared with a release means nothing.
+# - Micrometer reaches the application as well, but this platform has no pin of it. The BOM of
+#   Spring Boot or Quarkus in the application picks the version, and the row says so.
+#
+# Versions which act only while this repository builds (Lombok, Mockito, JaCoCo) stay out. A
+# reader outside learns nothing from them. The Camunda 8 lines stay out as well: they follow the
+# Camunda 8 adapter, by hand.
+#
+# Every run writes the body of the issue again, with a table of today's state. Editing a body
+# notifies nobody, so a quiet day sends no mail. A comment notifies every subscriber, so the job
+# comments only when a version changed since the last run. The body keeps the last state in a
+# hidden block at its end, and that block is what today's state is compared with.
+#
+# A watcher which writes only on changes looks the same as a watcher which is broken. So the body
+# starts with the time of the run, in the same form as daily-snapshot-check.yaml, and a version
+# which cannot be read is a row which says so, not a missing row. Such a run fails, so somebody
+# sees it in the list of runs as well.
+"on":
+  # No schedule of its own: GitHub starts the schedules of this organisation late or not at all.
+  # vanillabp/ops starts this workflow every night, from its file nightly.txt.
+  # By hand, so a release can be announced at once instead of the next night.
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  # The number of the issue is fixed on purpose. The subscriptions belong to the number, so a
+  # second issue would start with no subscriber, and nobody would tell them. That is why this
+  # workflow never creates the issue. A person opens it once and pins it.
+  PINS_ISSUE: "463"
+concurrency:
+  group: platform-pins-issue
+  cancel-in-progress: false
+jobs:
+  pins:
+    # A fork has no such issue.
+    if: vars.VANILLABP_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Write today's pins into the issue
+        env:
+          GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          GH_REPO: "${{ github.repository }}"
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          SERVER_URL: "${{ github.server_url }}"
+        run: |
+          set -o errexit -o nounset -o pipefail
+
+          if ! [[ "$PINS_ISSUE" =~ ^[0-9]+$ ]]; then
+            echo "::error title=No issue number::PINS_ISSUE in this workflow is '$PINS_ISSUE'. Open the issue by hand, pin it, and write its number there."
+            exit 1
+          fi
+
+          checked_at=$(date -u '+%Y-%m-%d %H:%M UTC')
+          work=$(mktemp -d)
+
+          # The issue first. Without it there is nowhere to write, and a new one would lose the
+          # subscribers. So a missing issue fails the run, and nothing is created.
+          if ! gh api "repos/$GH_REPO/issues/$PINS_ISSUE" > "$work/issue.json" 2> "$work/issue.err"; then
+            echo "::error title=The issue of the pins is gone::GitHub did not hand out issue #$PINS_ISSUE: $(tr '\n' ' ' < "$work/issue.err"). This workflow never creates it, because a new issue would have no subscribers. If it was deleted, open a new one by hand, pin it, write its number into PINS_ISSUE, and say in the README that the old subscriptions are lost."
+            exit 1
+          fi
+          if [ "$(jq -r 'has("pull_request")' "$work/issue.json")" = true ]; then
+            echo "::error title=PINS_ISSUE names a pull request::#$PINS_ISSUE is a pull request, not an issue."
+            exit 1
+          fi
+          state=$(jq -r '.state' "$work/issue.json")
+          # a body which somebody edited in the browser can come back with CRLF line ends
+          jq -r '.body // ""' "$work/issue.json" | tr -d '\r' > "$work/old-body.md"
+
+          # The hidden block of the last run: one line per row, the name and the two values.
+          sed -n '/^<!-- pins-state$/,/^-->$/p' "$work/old-body.md" | sed '1d;$d' > "$work/old-state.tsv"
+
+          # raw <ref> <file>: a file of this repository as it is at a tag or a branch
+          raw() {
+            gh api -H "Accept: application/vnd.github.raw" "repos/$GH_REPO/contents/$2?ref=$1" 2>/dev/null
+          }
+
+          # pom_value <ref> <file> <property>: a property of a POM, or 'version' for the version
+          # of the project. Empty if the file or the property is not there.
+          pom_value() {
+            raw "$1" "$2" | python3 -c '
+          import sys, xml.etree.ElementTree as tree
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          root = tree.parse(sys.stdin).getroot()
+          path = "m:version" if sys.argv[1] == "version" else "m:properties/m:" + sys.argv[1]
+          print((root.findtext(path, "", ns) or "").strip())' "$3" 2>/dev/null || true
+          }
+
+          # The newest release is what Maven Central serves, because that is what an adapter can
+          # take. A tag can exist a while before its artifacts are out.
+          release=$(curl --silent --fail --location --max-time 60 \
+              https://repo1.maven.org/maven2/io/vanillabp/vanillabp-bom/maven-metadata.xml 2>/dev/null \
+            | tr -d '\n' | sed -n 's|.*<release>\([^<]*\)</release>.*|\1|p') || release=""
+
+          : > "$work/state.tsv"
+          : > "$work/rows.md"
+          unread=0
+
+          # row <name> <value in the release> <value on main> <why it is a promise>
+          row() {
+            printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$work/state.tsv"
+            local note=$4
+            if [ "$2" = "could not read" ] || [ "$3" = "could not read" ]; then
+              unread=$((unread + 1))
+            elif [ "$1" != vanillabp-bom ] && [ "$2" != "$3" ]; then
+              note="**changes with the next release.** $note"
+            fi
+            printf '| %s | %s | %s | %s |\n' "\`$1\`" "$2" "$3" "$note" >> "$work/rows.md"
+          }
+
+          # pin <property> <file> <why it is a promise>
+          pin() {
+            local in_release in_main
+            in_release="could not read"
+            if [ -n "$release" ]; then
+              in_release=$(pom_value "$release" "$2" "$1")
+              in_release=${in_release:-could not read}
+            fi
+            in_main=$(pom_value main "$2" "$1")
+            in_main=${in_main:-could not read}
+            row "$1" "$in_release" "$in_main" "$3"
+          }
+
+          main_version=$(pom_value main pom.xml version)
+          row "vanillabp-bom" "${release:-could not read}" "${main_version:-could not read}" \
+            "The version an adapter pins. Main is the next release."
+          pin quarkus.version quarkus-integration/pom.xml \
+            "The integration is compiled against it. The lowest Quarkus an adapter or an application may bring."
+          pin spring-boot.version spring-boot-integration/pom.xml \
+            "The integration is compiled against it. The lowest Spring Boot an adapter or an application may bring."
+          pin vanillabp.oldest-part.version pom.xml \
+            "The oldest adapter and extension this platform still serves. An older one ends the startup of the application."
+          pin testcontainers.version shared-parent/pom.xml \
+            "The published \`test-utils\` brings it as a test dependency."
+          pin liquibase.version shared-parent/pom.xml \
+            "The schema changelog runs with it in the process of the application."
+
+          # A snapshot of spi-for-java on main is a step towards a release of both, and says
+          # nothing compared with the release.
+          spi_main=$(pom_value main pom.xml spi-for-java.version)
+          if [[ "$spi_main" == *-SNAPSHOT ]]; then
+            spi_release="could not read"
+            if [ -n "$release" ]; then
+              spi_release=$(pom_value "$release" pom.xml spi-for-java.version)
+              spi_release=${spi_release:-could not read}
+            fi
+            printf '%s\t%s\t%s\n' spi-for-java.version "$spi_release" "follows the release" >> "$work/state.tsv"
+            printf '| %s | %s | %s | %s |\n' "\`spi-for-java.version\`" "$spi_release" "follows the release" \
+              "Main builds against a snapshot of it. The next release names a release of it." >> "$work/rows.md"
+            if [ "$spi_release" = "could not read" ]; then
+              unread=$((unread + 1))
+            fi
+          else
+            pin spi-for-java.version pom.xml \
+              "The SPI the adapter implements."
+          fi
+
+          printf '%s\t%s\t%s\n' micrometer "no pin" "no pin" >> "$work/state.tsv"
+          printf '| %s | %s | %s | %s |\n' "\`micrometer\`" "no pin" "no pin" \
+            "Reaches the application, but this platform does not pin it. The Spring Boot or Quarkus BOM of the application picks it." \
+            >> "$work/rows.md"
+
+          {
+            echo "Checked at $checked_at."
+            echo
+            echo "- run: $RUN_URL"
+            echo "- trigger: the daily check of the platform pins"
+            echo
+            echo "| Pin | Newest release | Main | What it promises |"
+            echo "| --- | -------------- | ---- | ---------------- |"
+            cat "$work/rows.md"
+            echo
+          } > "$work/report.md"
+          cat "$work/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+          # What changed since the last run. A value which could not be read, today or last
+          # time, is no change of a pin, so it sends no mail. The table shows it all the same.
+          : > "$work/changes.md"
+          if [ -s "$work/old-state.tsv" ]; then
+            while IFS=$'\t' read -r name new_release new_main; do
+              old_release=""
+              old_main=""
+              IFS=$'\t' read -r _ old_release old_main \
+                < <(awk -F '\t' -v n="$name" '$1 == n' "$work/old-state.tsv") || true
+              for side in release main; do
+                if [ "$side" = release ]; then
+                  old=${old_release:-}
+                  new=$new_release
+                  where="in the newest release"
+                else
+                  old=${old_main:-}
+                  new=$new_main
+                  where="on main"
+                fi
+                if [ -n "$old" ] && [ "$old" != "$new" ] \
+                    && [ "$old" != "could not read" ] && [ "$new" != "could not read" ]; then
+                  echo "- \`$name\` $where: $old → $new" >> "$work/changes.md"
+                fi
+              done
+            done < "$work/state.tsv"
+          fi
+
+          {
+            echo "This issue stays open for good. Please do not close it. A daily job keeps"
+            echo "it up to date, and its subscribers get a comment when one of the versions"
+            echo "below changes. The README of this repository says how to subscribe and what"
+            echo "a comment means."
+            echo
+            cat "$work/report.md"
+            echo "<!-- pins-state"
+            cat "$work/state.tsv"
+            echo "-->"
+          } > "$work/body.md"
+
+          # A closed issue is opened again and not replaced, because the subscribers belong to
+          # its number. Anybody with write access can close an issue, and nothing stops them.
+          if [ "$state" != open ]; then
+            gh issue reopen "$PINS_ISSUE"
+            {
+              echo "This issue was closed, and the daily job opened it again. It has to stay"
+              echo "open: the subscriptions belong to this issue, and a new one would start"
+              echo "without them."
+              echo
+              echo "- run: $RUN_URL"
+            } > "$work/reopen.md"
+            gh issue comment "$PINS_ISSUE" --body-file "$work/reopen.md"
+          fi
+
+          gh issue edit "$PINS_ISSUE" --body-file "$work/body.md"
+
+          if [ -s "$work/changes.md" ]; then
+            {
+              echo "A version which this platform promises changed."
+              echo
+              cat "$work/changes.md"
+              echo
+              cat "$work/report.md"
+              echo "A change on main reaches adapters with the next release. A change in the"
+              echo "newest release is there now. Your own Renovate or Dependabot is still the"
+              echo "normal way to move your pin. This comment is an addition, not a request."
+            } > "$work/comment.md"
+            gh issue comment "$PINS_ISSUE" --body-file "$work/comment.md"
+          fi
+
+          if [ "$unread" -gt 0 ]; then
+            echo "::error title=A pin could not be read::$unread rows of the table say 'could not read'. The issue shows them, and the summary of this run has the table."
+            exit 1
+          fi

@@ -151,6 +151,11 @@ section names it. Nothing enforces it. What matters is that three things are the
 one in that property, the one the BOM was imported with, and the one the descriptor reports. The
 descriptor exists to catch these three drifting apart.
 
+Your Renovate or Dependabot tells you about a new release of the platform. To hear in addition when
+a version the platform promises changes, such as the lowest Quarkus or the oldest adapter it still
+serves, subscribe to the pinned issue which
+[the README](../README.md#learn-when-a-version-of-the-platform-changes) names.
+
 ### 2.1 The deployment pipeline
 
 `AdapterDeploymentService` extends `ExtensionWiringService`. So its methods are called in a fixed

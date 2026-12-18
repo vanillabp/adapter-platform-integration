@@ -49,6 +49,30 @@ is different: its artifacts carry the minor version of the cluster. Camunda 8 fo
 the client a build was compiled against is the lowest cluster version it accepts. Spring Boot and
 Quarkus are dependencies of the application, and the application picks their versions itself.
 
+## Learn when a version of the platform changes
+
+Do you maintain an adapter or an extension of your own? Then you pin a version of this platform,
+and the platform promises a few versions to you: the lowest Spring Boot and Quarkus your adapter may
+bring, the oldest adapter it still serves, and the versions which reach the application or your
+tests. Your own Renovate or Dependabot stays the normal way to learn about a new release. Both find
+`io.vanillabp:vanillabp-bom` on Maven Central.
+
+[Issue #463](https://github.com/vanillabp/adapter-platform-integration/issues/463)
+is a second way, in addition to your tool. It stays open for good and is pinned at the top of the
+issues. A daily job writes a table into it: the newest release on Maven Central, and each promised
+version, once in that release and once on `main`. The table starts with the time of the job's last
+run. A version the job could not read shows up as a row which says so.
+
+To get the news, subscribe to the issue: open it and click *Subscribe*. Or watch this repository
+with *Custom*, and tick only *Issues*. A GitHub account is all you need, and nobody has to add
+you to a list.
+
+The job edits the body every day, and an edited body sends no mail. It writes a comment only when a
+version in the table changed since its last run, and every subscriber gets that comment. A comment
+on `main` tells you what the next release will ask for. A comment on the newest release tells you
+what is there now. A comment does not mean that your adapter is broken, and it does not ask you to
+do anything today. If the issue was closed by mistake, the job opens it again and says so.
+
 ## Contribution
 
 [`CONTRIBUTING.md`](./CONTRIBUTING.md) says how to build this repository, how we write, and what a
