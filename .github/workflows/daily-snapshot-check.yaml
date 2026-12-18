@@ -1,0 +1,287 @@
+name: Daily check of the published snapshot
+# Every adapter, the Business Cockpit and the blueprints build against the snapshot which
+# 'Build and publish snapshots' publishes from main. When that publish fails, main moves on and
+# the snapshot stays old. The builds downstream stay green and test an older platform than
+# the one on main. Once main was red for two days, and somebody found it by chance.
+#
+# publish-snapshots-issue.yaml already reports a red job 'publish' right after the push. This
+# workflow covers what a report after a push cannot see: a push which started no run at all, a
+# run which was cancelled, an issue which somebody closed while the snapshot was still old, and
+# a report which never came because the reporting workflow itself failed. So once a day it
+# compares the head of main with what is really published.
+#
+# It does not run the tests again. That costs an hour of CI a day, and it does not answer the
+# question better. A test which fails now and then would even make the answer less reliable.
+# It reads three things instead:
+#
+# - the newest run of the job 'publish' on main which ended green or red,
+# - whether a run of the job 'publish' for the head of main ended green,
+# - the time stamp of the snapshot of the BOM in the snapshot repository of Maven Central and in
+#   GitHub Packages of this repository. Maven writes the time the deploy started into it, and
+#   that time is later than the commit it was built from.
+#
+# A green day writes nothing but the summary of its run. A red publish or an old snapshot goes
+# into the issue which publish-snapshots-issue.yaml opens, as a comment if it is open, or as a
+# new issue with the same label and title. That workflow closes the issue again on the next
+# push which publishes. So one subject has one issue, whichever workflow saw it first.
+#
+# A watcher which writes only on bad news looks the same as a watcher which is broken. So every
+# text, and the summary of every run, starts with the time of the check and a table with one
+# row per thing it read. A thing it could not read is a row which says so, not a missing row.
+# A day on which nothing could be read writes an issue of its own and fails, because "could not
+# read" is no finding about the snapshot, and the next publish must not close it.
+#
+# A run which reported bad news fails as well. vanillabp/ops closes an issue of a check once the
+# newest run of the workflow which the newest text links to is green. So the issue closes on the
+# first day the snapshot is fresh again, and not while the snapshot is still old.
+"on":
+  schedule:
+    # Early in the morning in Europe, after the night's builds downstream have read the
+    # snapshot, and before the working day starts.
+    - cron: "17 5 * * *"
+  # so somebody who fixed the publish can see the answer now instead of the next morning
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: daily-snapshot-check
+  cancel-in-progress: false
+jobs:
+  check:
+    # A fork publishes nothing, see publish-snapshots.yaml, so there is nothing to check there.
+    if: vars.VANILLABP_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # the runs and the jobs of 'Build and publish snapshots'
+      actions: read
+      issues: write
+      # GitHub Packages needs a token to read a package, even a public one
+      packages: read
+    steps:
+      - name: Compare the published snapshot with the head of main
+        env:
+          GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          GH_REPO: "${{ github.repository }}"
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          SERVER_URL: "${{ github.server_url }}"
+        run: |
+          set -o errexit -o nounset -o pipefail
+
+          label=snapshot-not-published
+          # The title publish-snapshots-issue.yaml opens and closes. Both find the issue by it.
+          title="No platform snapshot was published from main"
+          unread_title="The daily check could not read whether the platform snapshot is fresh"
+          checked_at=$(date -u '+%Y-%m-%d %H:%M UTC')
+
+          work=$(mktemp -d)
+          : > "$work/rows.md"
+          bad=0
+          unread=0
+
+          # one row of the table: what was read, its state, and what was seen
+          row() {
+            printf '| %s | %s | %s |\n' "$1" "$2" "$3" >> "$work/rows.md"
+            case "$2" in
+              red | old) bad=$((bad + 1)) ;;
+              "could not read") unread=$((unread + 1)) ;;
+              *) ;;
+            esac
+          }
+
+          # The jobs API names the job 'publish'. A run is green for this check when that job
+          # is, because a red native build does not stop the snapshot.
+          publish_result() {
+            gh api "repos/$GH_REPO/actions/runs/$1/jobs" \
+              --jq '.jobs[] | select(.name == "publish") | .conclusion' | head -1
+          }
+
+          # The head of main, and the time it got there.
+          head_sha=""
+          head_date=""
+          if head=$(gh api "repos/$GH_REPO/commits/main" \
+              --jq '[.sha, .commit.committer.date] | @tsv' 2>/dev/null); then
+            IFS=$'\t' read -r head_sha head_date <<< "$head"
+            row "head of main" ok "[\`${head_sha:0:10}\`]($SERVER_URL/$GH_REPO/commit/$head_sha) of $head_date"
+          else
+            row "head of main" "could not read" "GitHub did not hand out the newest commit of main"
+          fi
+
+          # The pushes to main, newest first. Thirty are more than a week.
+          head_run_state=""
+          if gh run list --workflow publish-snapshots.yaml --branch main --event push \
+              --limit 30 --json databaseId,headSha,status,url > "$work/runs.json" 2>/dev/null; then
+            newest_result=""
+            newest_url=""
+            published_sha=""
+            while IFS=$'\t' read -r id sha status url; do
+              [ -n "$id" ] || continue
+              if [ "$sha" = "$head_sha" ] && [ -z "$head_run_state" ]; then
+                head_run_state=$status
+              fi
+              [ "$status" = completed ] || continue
+              result=$(publish_result "$id" 2>/dev/null) || result=""
+              case "$result" in
+                success | failure | timed_out)
+                  if [ -z "$newest_result" ]; then
+                    newest_result=$result
+                    newest_url=$url
+                  fi
+                  ;;
+                # cancelled or skipped is somebody stopping the run, or a newer push taking
+                # its place, and says nothing either way
+                *) ;;
+              esac
+              if [ "$result" = success ] && [ -z "$published_sha" ]; then
+                published_sha=$sha
+                if [ "$sha" = "$head_sha" ]; then
+                  head_run_state=published
+                fi
+              fi
+              if [ -n "$newest_result" ] && [ -n "$published_sha" ]; then
+                break
+              fi
+            done < <(jq -r '.[] | [.databaseId, .headSha, .status, .url] | @tsv' "$work/runs.json")
+
+            case "$newest_result" in
+              success) row "newest finished publish on main" ok "[run]($newest_url)" ;;
+              failure | timed_out) row "newest finished publish on main" red "[run]($newest_url), the job 'publish' ended as '$newest_result'" ;;
+              *) row "newest finished publish on main" "could not read" "none of the 30 newest pushes to main has a job 'publish' which ended green or red" ;;
+            esac
+
+            if [ -n "$published_sha" ]; then
+              published_text="[\`${published_sha:0:10}\`]($SERVER_URL/$GH_REPO/commit/$published_sha)"
+            else
+              published_text="none of the 30 newest pushes"
+            fi
+            if [ -n "$head_sha" ]; then
+              case "$head_run_state" in
+                published) row "publish of the head of main" ok "the job 'publish' of this commit is green" ;;
+                queued | in_progress | waiting | pending | requested)
+                  row "publish of the head of main" "being published" "its run is $head_run_state, tomorrow's check will see the result" ;;
+                "")
+                  row "publish of the head of main" old "no run of 'Build and publish snapshots' was started for it. The newest green publish was built from $published_text" ;;
+                *)
+                  row "publish of the head of main" old "its run did not publish. The newest green publish was built from $published_text" ;;
+              esac
+            fi
+          else
+            row "runs of 'Build and publish snapshots' on main" "could not read" "GitHub did not hand out the list of runs"
+          fi
+
+          # What is really published: the time stamp of the BOM's snapshot in both places
+          # which publish-snapshots.yaml deploys to. The version comes from the head of main,
+          # because that is the version which ought to be there.
+          version=""
+          if [ -n "$head_sha" ]; then
+            version=$(gh api -H "Accept: application/vnd.github.raw" \
+                "repos/$GH_REPO/contents/bom/pom.xml?ref=$head_sha" 2>/dev/null \
+              | python3 -c '
+          import sys, xml.etree.ElementTree as tree
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          print(tree.parse(sys.stdin).getroot().findtext("m:version", "", ns))' 2>/dev/null) || version=""
+          fi
+          if [ -z "$version" ]; then
+            row "published snapshot" "could not read" "the version of bom/pom.xml on the head of main is unknown"
+          else
+            path="io/vanillabp/vanillabp-bom/$version/maven-metadata.xml"
+            # check_place <name> <repository URL> [<header>]
+            check_place() {
+              local code stamp published_at
+              local -a header=()
+              if [ -n "${3:-}" ]; then
+                header=(--header "$3")
+              fi
+              code=$(curl --silent --location --max-time 60 "${header[@]}" \
+                  --output "$work/metadata.xml" --write-out '%{http_code}' "$2/$path" 2>/dev/null) \
+                || code=000
+              if [ "$code" = 404 ]; then
+                row "snapshot in $1" old "\`vanillabp-bom:$version\` is not published there"
+                return
+              fi
+              # Maven Central writes the metadata over many lines, GitHub Packages in one
+              stamp=$(tr -d '\n' < "$work/metadata.xml" 2>/dev/null \
+                | sed -n 's|.*<snapshot>.*<timestamp>\([0-9]\{8\}\.[0-9]\{6\}\)</timestamp>.*|\1|p') \
+                || stamp=""
+              if [ "$code" != 200 ] || [ -z "$stamp" ]; then
+                row "snapshot in $1" "could not read" "the metadata of \`vanillabp-bom:$version\` answered with HTTP $code"
+                return
+              fi
+              # 20261217.121640 becomes 2026-12-17T12:16:40Z, the form GitHub writes the
+              # date of a commit in, so the two compare as text
+              published_at="${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z"
+              if [ -z "$head_date" ] || [[ ! "$published_at" < "$head_date" ]]; then
+                row "snapshot in $1" ok "\`vanillabp-bom:$version\` deployed at $published_at"
+              else
+                case "$head_run_state" in
+                  queued | in_progress | waiting | pending | requested)
+                    row "snapshot in $1" "being published" "\`vanillabp-bom:$version\` deployed at $published_at, before the head of main, whose run is $head_run_state" ;;
+                  *)
+                    row "snapshot in $1" old "\`vanillabp-bom:$version\` deployed at $published_at, before the head of main came there" ;;
+                esac
+              fi
+            }
+            check_place "Maven Central" "https://central.sonatype.com/repository/maven-snapshots"
+            check_place "GitHub Packages" "https://maven.pkg.github.com/$GH_REPO" "Authorization: Bearer $GH_TOKEN"
+          fi
+
+          {
+            echo "Checked at $checked_at."
+            echo
+            echo "- run: $RUN_URL"
+            echo "- trigger: the daily check, not a push to main"
+            echo
+            echo "| What | State | Seen |"
+            echo "| ---- | ----- | ---- |"
+            cat "$work/rows.md"
+            echo
+          } > "$work/report.md"
+          cat "$work/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$bad" -eq 0 ] && [ "$unread" -eq 0 ]; then
+            echo "The published snapshot matches the head of main. Nothing to report."
+            exit 0
+          fi
+
+          # Creating a label which is already there is an error and not a no-op, and that
+          # error is the normal case here.
+          gh label create "$label" --color B60205 \
+            --description "A push to main published no snapshot" \
+            >/dev/null 2>&1 || true
+
+          if [ "$bad" -gt 0 ]; then
+            subject=$title
+            {
+              cat "$work/report.md"
+              echo "The snapshot which every other repository builds against is older than"
+              echo "main, or the newest publish on main is red. The rows marked \`red\` or"
+              echo "\`old\` say which. Every repository which builds against the platform"
+              echo "snapshot now builds against an older platform than the one on main."
+              echo
+              echo "A red publish needs the failed job read, and re-run once if it looks like a"
+              echo "test which fails now and then. A head of main without a run needs a run of"
+              echo "'Build and publish snapshots' started by a push. The next push which"
+              echo "publishes closes this issue."
+            } > "$work/body.md"
+          else
+            subject=$unread_title
+            {
+              cat "$work/report.md"
+              echo "This check could not read everything it needs, so it cannot say whether"
+              echo "the snapshot is fresh. The rows marked \`could not read\` say what was"
+              echo "missing. This is no finding about the snapshot. It is a check which did"
+              echo "not work today."
+            } > "$work/body.md"
+          fi
+
+          number=$(gh issue list --state open --label "$label" --limit 100 \
+            --json number,title \
+            | jq -r --arg t "$subject" 'map(select(.title == $t)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file "$work/body.md"
+          else
+            gh issue create --title "$subject" --label "$label" --body-file "$work/body.md"
+          fi
+          echo "::error title=$subject::The summary of this run has the table."
+          exit 1
