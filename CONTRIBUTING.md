@@ -172,6 +172,12 @@ old snapshot goes into the same issue as above. Every text and every summary sta
 of the check and a table with one row per thing it read. Something it could not read is a row
 which says so, and a day on which it could not read everything opens an issue of its own.
 
+Maven Central limits the requests of the runners, and answers with 429 above the limit.
+[`.github/maven/REQUESTS-TO-MAVEN-CENTRAL.md`](./.github/maven/REQUESTS-TO-MAVEN-CENTRAL.md) says
+where the workflows ask Central, why the Maven cache does not always help, and what keeps the
+requests low. The jobs of *Build and publish snapshots* name in their summary how many files the
+cache lacked.
+
 `spi-for-java` publishes its snapshots in the same way, but it needs no such check: this
 repository and every adapter pin a release of it, so no build reads its snapshot.
 
