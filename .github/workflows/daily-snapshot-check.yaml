@@ -35,11 +35,9 @@ name: Daily check of the published snapshot
 # newest run of the workflow which the newest text links to is green. So the issue closes on the
 # first day the snapshot is fresh again, and not while the snapshot is still old.
 "on":
-  schedule:
-    # Early in the morning in Europe, after the night's builds downstream have read the
-    # snapshot, and before the working day starts.
-    - cron: "17 5 * * *"
-  # so somebody who fixed the publish can see the answer now instead of the next morning
+  # No schedule of its own: GitHub starts the schedules of this organisation late or not at all.
+  # vanillabp/ops starts this workflow every night, from its file nightly.txt.
+  # By hand, so somebody who fixed the publish sees the answer now instead of the next night.
   workflow_dispatch:
 permissions:
   contents: read

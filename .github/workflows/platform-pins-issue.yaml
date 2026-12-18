@@ -34,10 +34,9 @@ name: Daily state of the platform pins
 # which cannot be read is a row which says so, not a missing row. Such a run fails, so somebody
 # sees it in the list of runs as well.
 "on":
-  schedule:
-    # In the morning in Europe. The day's releases and merges of the day before are in.
-    - cron: "37 5 * * *"
-  # so a release can be announced at once instead of the next morning
+  # No schedule of its own: GitHub starts the schedules of this organisation late or not at all.
+  # vanillabp/ops starts this workflow every night, from its file nightly.txt.
+  # By hand, so a release can be announced at once instead of the next night.
   workflow_dispatch:
 permissions:
   contents: read
