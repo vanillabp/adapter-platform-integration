@@ -1333,7 +1333,9 @@ another property source. Spring Boot reads the `{}` as an empty value at the sec
 plain binding then loses the keys below it. The platform takes care of your overlay class. It
 registers a bind handler advisor, and that advisor covers every type below `io.vanillabp` which is
 bound under `vanillabp`. So keep your section types in a package below `io.vanillabp`. For a single
-value, use a JDK type or an enum, never a class of your own. If you bind a section with a `Binder`
+value, use a JDK type or an enum, never a class of your own. `ConfigurationSections` of `test-utils`
+checks this rule. Call `ConfigurationSections.singleValuesOfVanillaBp(YourOverlayProperties.class)`
+in a test and assert that it returns nothing. If you bind a section with a `Binder`
 yourself, pass `EmptySections.bindHandler()` as its third argument (decision 138 in the repository's
 [DECISIONS.md](../DECISIONS.md)).
 
