@@ -59,6 +59,68 @@ public class MessageConventionsTest {
   }
 
   @Test
+  @DisplayName("A text block whose first line is empty is read like any other")
+  public void aTextBlockWithAnEmptyFirstLineIsRead() {
+
+    final var found = MessageConventions.messagesPulledApartIn(
+        SOURCE,
+        """
+            throw new IllegalStateException(
+                ""\"
+
+                    This store was built without a table! Pass the name of             the table \\
+                    to the constructor.""\");
+            """);
+
+    assertEquals(1, found.size(), found.toString());
+    assertTrue(found.getFirst().text().contains("the name of             the table"), found.toString());
+    assertEquals(2, found.getFirst().line(), "the line the text block starts at");
+
+  }
+
+  @Test
+  @DisplayName("A text block which opens on the line where the one before it closes is read like any other")
+  public void aTextBlockOpeningWhereTheOneBeforeClosesIsRead() {
+
+    final var found = MessageConventions.messagesPulledApartIn(
+        SOURCE,
+        """
+            final var message = String.join(
+                "\\n",
+                ""\"
+                    The first sentence is fine.
+                    ""\", ""\"
+                    The second one fell             apart.
+                    ""\");
+            final var after = "and the string after them  too";
+            """);
+
+    assertEquals(2, found.size(), found.toString());
+    assertTrue(found.get(0).text().contains("fell             apart"), found.toString());
+    assertEquals(5, found.get(0).line(), "the line the second text block starts at");
+    assertTrue(found.get(1).text().contains("them  too"), found.toString());
+    assertEquals(8, found.get(1).line(), "the plain literal behind both text blocks");
+
+  }
+
+  @Test
+  @DisplayName("A quote in a comment or in a character literal does not open a string")
+  public void aQuoteOutsideAStringOpensNone() {
+
+    final var found = MessageConventions.messagesPulledApartIn(
+        SOURCE,
+        """
+            // the "outbox" is not the store's table
+            final var quote = '"';
+            final var message = "the outbox  table is missing";
+            """);
+
+    assertEquals(1, found.size(), found.toString());
+    assertEquals(3, found.getFirst().line());
+
+  }
+
+  @Test
   @DisplayName("A configuration sample whose comments line up passes")
   public void alignedCommentsOfASamplePass() {
 
