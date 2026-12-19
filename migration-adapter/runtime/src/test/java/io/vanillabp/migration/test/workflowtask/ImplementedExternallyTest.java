@@ -39,6 +39,10 @@ import lombok.Getter;
  * listener. The property names a task by its element id or by its task definition. The
  * element id wins where both are written. The property may be written for one adapter
  * only.
+ * <p>
+ * A negative assertion on a message names words which a positive assertion of this class
+ * names as well. Then a changed text turns the positive one red, and the negative one cannot
+ * pass by accident.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class ImplementedExternallyTest {
@@ -123,6 +127,7 @@ public class ImplementedExternallyTest {
 
     final var message = findingsOf(exception);
     assertTrue(message.contains("task 'Activity_Review' (task definition 'reviewForm')"), message);
+    assertTrue(message.contains("@WorkflowTask(id = \"Activity_Review\")"), message);
     assertTrue(
         message.contains("vanillabp.workflow-modules.loans.workflows.LoanApproval.tasks.Activity_Review."
             + "implemented-externally=true"),

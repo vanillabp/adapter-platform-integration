@@ -27,6 +27,10 @@ import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.Startup
  * which lowered the old number keeps the behaviour it had. And one which wants the
  * correctness half longer than the operational half can say so. What must not happen is a
  * silent change. The startup message is there to prevent that.
+ * <p>
+ * A negative assertion on a message names words which a positive assertion of this class
+ * names as well. Then a changed text turns the positive one red, and the negative one cannot
+ * pass by accident.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class DeliveryRetentionTest {
@@ -186,6 +190,9 @@ public class DeliveryRetentionTest {
         !loggedLines().contains("retention"),
         "an application which said what it means is not lectured about it: "
             + loggedLines());
+    // the keys the message names when it speaks, so a renamed key keeps this test right
+    assertTrue(!loggedLines().contains(PhaseTwoOutboxProperties.RETENTION_PROPERTY), loggedLines());
+    assertTrue(!loggedLines().contains(DeliveryProperties.RETENTION_PROPERTY), loggedLines());
 
   }
 

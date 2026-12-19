@@ -679,7 +679,7 @@ public class ExtensionHandlerRegistry implements ExtensionHandlers {
       final List<String> lookupKeys) {
 
     if (lookupKeys.isEmpty()) {
-      return "the process itself";
+      return io.vanillabp.integration.adapter.migration.workflowtask.DeployedProcessVersionsCheck.THE_PROCESS_ITSELF;
     }
     if (lookupKeys.size() == 1) {
       return "element '%s'".formatted(lookupKeys.getFirst());
