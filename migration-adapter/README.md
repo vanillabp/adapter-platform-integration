@@ -2532,6 +2532,25 @@ tests MEASURE per store what a quiet application costs, instead of guessing it f
 count connections taken from the pool on the two JDBC stores, and commands the driver sent on the
 two MongoDB ones.
 
+**The same question from outside.** The answer the poller sleeps on is in the database. So a tool
+outside the application can read it while no node runs, for example a scaler which starts a pod of
+an application that was scaled to zero. The wiki page
+[Scaling to zero](https://github.com/vanillabp/adapter-platform-integration/wiki/Scaling-to-zero)
+gives an operator two queries per store: the moment the earliest entry is due, and the number of
+entries due now. VanillaBP ships these queries and their tests, not a scaler. The tests run the
+queries word for word against the schema the stores create, after the dispatcher has stopped, and
+compare the first one with the private `earliestDueAt` of the dispatcher. They are
+`TheScalerQueryOfTheJdbcStoreTest` (PostgreSQL) and the two `TheScalerQueryOfTheMongoStoreTest`.
+If you change what a store waits for, change the query on that page in the same pull request.
+
+The trap is the time zone of the JDBC columns. They hold UTC without a zone (decision 151 in the
+repository's DECISIONS.md). A database session has a zone of its own, and plain `now()` compares in
+that zone. So a count against plain `now()` is off by the difference, and nothing fails while the
+database happens to run in UTC. The documented count compares with `now() AT TIME ZONE 'UTC'`.
+`TheScalerQueryOfTheJdbcStoreTest#theCountComparesWithUtcAndNotWithTheZoneOfTheSession` holds both
+forms in three zones. The MongoDB stores write a BSON date, which is a moment in UTC, and the count
+compares it with `$$NOW`, the clock of the server. They have no such trap.
+
 The retention cleanup of the task-delivery records answers the same question differently, and
 decision 43 says why. It keeps its hourly thread and runs only where a delivery was recorded since
 the last run, because an application which records nothing grows nothing to delete.
