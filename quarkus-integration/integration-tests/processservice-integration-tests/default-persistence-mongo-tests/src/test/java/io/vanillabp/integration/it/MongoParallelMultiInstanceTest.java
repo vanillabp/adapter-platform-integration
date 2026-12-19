@@ -105,9 +105,9 @@ public class MongoParallelMultiInstanceTest {
       .overrideConfigKey("quarkus.mongodb.database", "parallel-multi-instance-it")
       .overrideConfigKey("quarkus.mongodb.devservices.image-name", ContainerImages.MONGODB)
       .overrideConfigKey(workflowKey(REPOSITORY_PROCESS, "allow-full-sync-with-bpms"), "true")
-      .overrideConfigKey(workflowKey(REPOSITORY_PROCESS, "declared-aggregate-values"), "*")
+      .overrideConfigKey(workflowKey(REPOSITORY_PROCESS, "declared-aggregate-values"), "iterationRecordIds")
       .overrideConfigKey(workflowKey(ACTIVE_RECORD_PROCESS, "allow-full-sync-with-bpms"), "true")
-      .overrideConfigKey(workflowKey(ACTIVE_RECORD_PROCESS, "declared-aggregate-values"), "*");
+      .overrideConfigKey(workflowKey(ACTIVE_RECORD_PROCESS, "declared-aggregate-values"), "iterationRecordIds");
 
   private static String workflowKey(
       final String bpmnProcessId,

@@ -202,7 +202,7 @@ public class BpmsInitiatedStartTest {
             workflows:
               TimerProcess:
                 allow-full-sync-with-bpms: true
-                declared-aggregate-values: [ "*" ]
+                declared-aggregate-values: [ amount ]
       """;
 
   private ConfigurableApplicationContext runTestApplication(
