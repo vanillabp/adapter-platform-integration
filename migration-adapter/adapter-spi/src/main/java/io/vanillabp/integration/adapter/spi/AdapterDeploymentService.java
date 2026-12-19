@@ -99,34 +99,6 @@ public interface AdapterDeploymentService<BPMN, PC> extends ExtensionWiringServi
    * <p>
    * Everything which rewrites the model belongs into {@link #prepareBpmn}, not here.
    *
-   * <h4>A file of the neutral location</h4>
-   * A file from <code>vanillabp.resources-location</code>, so with {@code isVanillaBpBpmn}
-   * <code>true</code>, is meant for every BPMS which serves the workflow module. So it holds
-   * plain BPMN 2.0: the elements and attributes of the BPMN 2.0 namespaces, the diagram
-   * included. It holds no attribute and no extension element of a BPMS, such as
-   * <code>camunda:asyncBefore</code> or <code>zeebe:taskDefinition</code>. An attribute which
-   * only a modelling tool reads, such as the execution platform the Camunda Modeler writes on
-   * <code>definitions</code>, is fine. The text of an expression is not covered here. The key
-   * <code>accept-expressions-in-the-model</code> decides about it.
-   * <p>
-   * For such a file an adapter:
-   * <ul>
-   * <li>never relies on content of its BPMS. Deploying, wiring and running work from the
-   * standard BPMN and the element ids. Whatever else its BPMS needs, the adapter derives from
-   * them or takes from its configuration. Where it cannot do that for an element, it ends the
-   * start, and the message names the file, the element and the adapter's own resources
-   * location.</li>
-   * <li>refuses content of a BPMS with a message which names the file, the element, the
-   * attribute or extension element, and the adapter's own resources location. It never drops
-   * such content without a word, because the model would then run differently from what it
-   * says.</li>
-   * </ul>
-   * An adapter which honoured such content in VanillaBP 2.0 may warn once per file instead,
-   * with the same message, and keep honouring it. Then an application which starts today keeps
-   * starting. The planned VanillaBP BPMN dialect builds on this: its models carry element ids
-   * only, and the adapter adds what its BPMS needs. See
-   * {@code DECISIONS.pending/neutral-bpmn-location.md}.
-   *
    * @param workflowModuleId The workflow module ID
    * @param filename The filename of the BPMN file (used for logging and error messages)
    * @param bpmn The BPMN input stream. It is owned and closed by the deployment
@@ -135,9 +107,10 @@ public interface AdapterDeploymentService<BPMN, PC> extends ExtensionWiringServi
    *        <code>vanillabp.resources-location</code>, the location which is the same for
    *        every BPMS. <code>false</code> for a location configured at one adapter or
    *        derived for it, whose files are written for that BPMS. It says nothing about
-   *        what is IN the file, because nothing reads the file before this call. What an
-   *        adapter does with <code>true</code> stands under "A file of the neutral location"
-   *        above
+   *        what is IN the file, because nothing reads the file before this call. Today no
+   *        adapter acts on it, and reading the same dialect either way is correct. It is
+   *        passed because only an adapter can decide what a file of the neutral location
+   *        may contain
    * @return The models of the executable processes found in the BPMN (key is the process ID, value is the model)
    * @throws BpmnParseException If the parsing fails
    */

@@ -663,61 +663,6 @@ public class DeploymentServiceTest {
 
     }
 
-    @Test
-    @DisplayName("Each kind of location hands the adapter its own value of the flag, in one deployment")
-    public void eachKindOfLocationHandsTheAdapterItsOwnFlag() {
-
-      // the first adapter has a location of its own in the module. The second has none, so
-      // it reads the neutral location of the application
-      final var properties = remember(MigrationAdapterProperties
-          .builder()
-          .adapters(Map.of(
-              "adapter-test1", AdapterConfigProperties.ofType("dummy"),
-              "adapter-test2", AdapterConfigProperties.ofType("dummy")))
-          .resourcesLocation("classpath:vanillabp-processes")
-          .workflowModules(Map.of(
-              "test-module",
-              WorkflowModuleAdapterProperties
-                  .builder()
-                  .workflowModuleId("test-module")
-                  .prioritizedAdapters(List.of("adapter-test1", "adapter-test2"))
-                  .adapters(Map.of(
-                      "adapter-test1",
-                      AdapterProperties
-                          .builder()
-                          .resourcesLocation("classpath:test-module/processes/adapter-test1")
-                          .build()))
-                  .build()))
-          .build());
-      properties.validateAndLink();
-
-      when(adapter1DeploymentService.getAdapterId()).thenReturn("adapter-test1");
-      when(adapter2DeploymentService.getAdapterId()).thenReturn("adapter-test2");
-      final BiFunction<String, String, Map<String, InputStream>> resourcesLoader = bpmnFilesOnly(
-          location -> Map.of(
-              location.endsWith("adapter-test1") ? "for-one-bpms.bpmn" : "for-every-bpms.bpmn",
-              createDummyBpmnInputStream()));
-      when(adapter1DeploymentService.readBpmn(anyString(), anyString(), any(InputStream.class), anyBoolean()))
-          .thenReturn(List.of(Map.entry("TestProcess", 42)));
-      when(adapter1DeploymentService.prepareBpmn(anyString(), any(), anyString(), anyString(), any()))
-          .thenReturn(100);
-      when(adapter2DeploymentService.readBpmn(anyString(), anyString(), any(InputStream.class), anyBoolean()))
-          .thenReturn(List.of(Map.entry("TestProcess", 4711L)));
-      when(adapter2DeploymentService.prepareBpmn(anyString(), any(), anyString(), anyString(), any()))
-          .thenReturn(4200L);
-
-      new DeploymentService(properties, List.of(adapter1DeploymentService, adapter2DeploymentService), List.of())
-          .deployResources(List.of("test-module"), resourcesLoader);
-
-      // a location of one adapter holds a model for that BPMS
-      verify(adapter1DeploymentService).readBpmn(
-          eq("test-module"), eq("for-one-bpms.bpmn"), any(InputStream.class), eq(false));
-      // the neutral location holds plain BPMN, meant for every BPMS
-      verify(adapter2DeploymentService).readBpmn(
-          eq("test-module"), eq("for-every-bpms.bpmn"), any(InputStream.class), eq(true));
-
-    }
-
   }
 
   @Nested

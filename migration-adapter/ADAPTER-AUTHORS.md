@@ -238,38 +238,6 @@ somewhere inside your code. Still make the call in your constructor. A platform 
 older than the check cannot contain the check, so your adapter is the only part which can report
 it.
 
-#### A file of the neutral location
-
-The fourth argument of `readBpmn`, `isVanillaBpBpmn`, says where the file came from. It is `true` for
-`vanillabp.resources-location`, the location which is the same for every BPMS. It is `false` for a
-location configured at one adapter or derived for it. Such a file is written for your BPMS, in your
-dialect, and you read it as you always do.
-
-A file of the neutral location is meant for every BPMS which serves the workflow module. So it holds
-plain BPMN 2.0: the elements and attributes of the BPMN 2.0 namespaces, the diagram included. It
-holds no attribute and no extension element of a BPMS, such as `camunda:asyncBefore` or
-`zeebe:taskDefinition`. An attribute which only a modelling tool reads is fine. The execution
-platform which the Camunda Modeler writes on `definitions` is one. The text of an expression is not
-covered here. The key `accept-expressions-in-the-model` decides about it.
-
-When you get `true`, your adapter has two duties:
-
-1. **Never rely on content of your BPMS in that file.** Deploying, wiring and running work from the
-   standard BPMN and the element ids. Whatever else your BPMS needs, derive it from them or take it
-   from your configuration. Where you cannot do that for an element, end the start. Name the file,
-   the element, and your own resources location as the place where a model for your BPMS belongs.
-2. **Refuse content of a BPMS in that file.** Name the file, the element, the attribute or extension
-   element, and your own resources location. Never drop such content without a word. The model
-   would then run differently from what it says. `camunda:asyncBefore`, for example, moves a
-   transaction boundary.
-
-Your adapter knows which namespaces belong to your BPMS, so the platform leaves this check to you.
-If your adapter honoured such content in VanillaBP 2.0, you may warn once per file instead of
-refusing, with the same message, and keep honouring it. An application which starts today then
-keeps starting. The planned VanillaBP BPMN dialect builds on this contract. Its models carry element
-ids only, and the adapter adds what its BPMS needs. With it, the warning becomes a refusal. The
-decision is `DECISIONS.pending/neutral-bpmn-location.md`.
-
 ### 2.2 The runtime service
 
 The core's `MigrationProcessService` delegates to `MigratableProcessService<A>`. It has three groups
