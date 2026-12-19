@@ -96,6 +96,10 @@ jobs:
             maven-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
       - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
       # The cache brings files with the times they had when the cache was written. So every
       # file of the local repository which is newer than this mark was fetched by this job,
       # and the last step of the job counts them, see .github/maven/report-fetched-artifacts.sh.
@@ -179,6 +183,12 @@ jobs:
         with:
           path: ~/.m2/repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
   native-build:
     # The one native-image test which cannot be a JUnit test: an application with a
     # relational database and no MongoDB has to link as a native image. GraalVM resolves
@@ -229,6 +239,10 @@ jobs:
             maven-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
       - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
       # see the same step of the job 'publish'
       - name: Mark the moment the cache was restored
         run: touch "$RUNNER_TEMP/maven-cache-restored"
@@ -269,6 +283,12 @@ jobs:
       - name: Count what Maven fetched past the cache
         if: always()
         run: .github/maven/report-fetched-artifacts.sh "$RUNNER_TEMP/maven-cache-restored"
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
   deploy-coverage-report:
     if: "${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch }}"
     # A group of its own, so a pages deploy never holds back the next publish. The newer

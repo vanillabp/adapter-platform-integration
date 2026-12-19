@@ -72,6 +72,10 @@ jobs:
             maven-${{ hashFiles('**/pom.xml') }}-
             maven-
       - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
       - name: Choose the baseline
         id: baseline
         env:
@@ -217,3 +221,9 @@ jobs:
             echo "The load run ended with ${STATUS:-no status}: 2 is red, 1 is broken." >&2
             exit 1
           fi
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
