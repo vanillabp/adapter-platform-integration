@@ -31,6 +31,9 @@
   </developers>
 
   <dependencies>
+    <!-- the javadoc links annotations of the SPI. No compiled class uses it,
+         so dependency:analyze calls it unused. The javadoc check needs it to resolve
+         those links -->
     <dependency>
       <groupId>io.vanillabp</groupId>
       <artifactId>spi-for-java</artifactId>
@@ -43,6 +46,11 @@
       <groupId>io.vanillabp</groupId>
       <artifactId>test-utils</artifactId>
       <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-api</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>

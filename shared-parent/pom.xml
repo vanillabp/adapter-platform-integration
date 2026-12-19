@@ -67,9 +67,27 @@
         <version>1.5.38</version>
       </dependency>
       <dependency>
+        <!-- the same version as logback-classic, which brings it -->
+        <groupId>ch.qos.logback</groupId>
+        <artifactId>logback-core</artifactId>
+        <version>1.5.38</version>
+      </dependency>
+      <dependency>
         <!-- Spring Boot manages 5.8.1, Quarkus 5.6.5 -->
         <groupId>org.mongodb</groupId>
         <artifactId>mongodb-driver-sync</artifactId>
+        <version>5.6.5</version>
+      </dependency>
+      <dependency>
+        <!-- the same version as mongodb-driver-sync, which brings it -->
+        <groupId>org.mongodb</groupId>
+        <artifactId>mongodb-driver-core</artifactId>
+        <version>5.6.5</version>
+      </dependency>
+      <dependency>
+        <!-- the same version as mongodb-driver-sync, which brings it -->
+        <groupId>org.mongodb</groupId>
+        <artifactId>bson</artifactId>
         <version>5.6.5</version>
       </dependency>
       <dependency>
@@ -119,6 +137,11 @@
       <dependency>
         <groupId>org.junit.platform</groupId>
         <artifactId>junit-platform-launcher</artifactId>
+        <version>${junit.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.junit.platform</groupId>
+        <artifactId>junit-platform-engine</artifactId>
         <version>${junit.version}</version>
       </dependency>
       <dependency>
