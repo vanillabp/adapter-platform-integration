@@ -104,6 +104,33 @@ public class MessageConventionsTest {
   }
 
   @Test
+  @DisplayName("A message joined from a text block, a constant and a text block is read like any other")
+  public void aMessageJoinedFromTextBlocksAndAConstantIsRead() {
+
+    // an older reader threw StringIndexOutOfBoundsException on this shape instead of
+    // reporting the file, so an adapter had to keep a message in one piece to get past it
+    final var source = """
+        throw new IllegalStateException(""\"
+            The first part is fine, and \\
+            ""\" + A_SENTENCE_FROM_A_CONSTANT + ""\"
+             and the second part fell             apart.""\");
+        log.info(""\"
+            A message which only says \\
+            ""\" + A_SENTENCE_FROM_A_CONSTANT + ""\"
+            .""\");
+        """;
+
+    final var pulledApart = MessageConventions.messagesPulledApartIn(SOURCE, source);
+    final var gluedTogether = MessageConventions.messagesGluedTogetherIn(SOURCE, source);
+
+    assertEquals(1, pulledApart.size(), pulledApart.toString());
+    assertTrue(pulledApart.getFirst().text().contains("fell             apart"), pulledApart.toString());
+    assertEquals(3, pulledApart.getFirst().line(), "the line the second text block starts at");
+    assertTrue(gluedTogether.isEmpty(), gluedTogether.toString());
+
+  }
+
+  @Test
   @DisplayName("A quote in a comment or in a character literal does not open a string")
   public void aQuoteOutsideAStringOpensNone() {
 
