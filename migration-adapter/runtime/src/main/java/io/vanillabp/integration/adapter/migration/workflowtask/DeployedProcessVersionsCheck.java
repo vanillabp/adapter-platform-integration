@@ -123,6 +123,17 @@ public class DeployedProcessVersionsCheck {
   public static final String THE_PROCESS_ITSELF = "the process itself";
 
   /**
+   * The words of the warning about an adapter which cannot read the models of the older
+   * versions its BPMS holds. Without those models this check cannot judge those versions.
+   * <p>
+   * Public for adapter tests, see {@link #A_VERSION_OF_A_PROCESS}. A test which asserts that
+   * the models WERE read reads the words from here. Then a changed text does not make that
+   * assertion pass by accident.
+   */
+  public static final String CANNOT_READ_THE_MODELS = "cannot read the models of the older versions of this BPMN "
+      + "process";
+
+  /**
    * Which of the given tasks no <code>&#64;WorkflowTask</code> method serves in that
    * version. The {@link WorkflowTaskRegistry} answers it, because only it knows the version
    * ranges of the methods.
@@ -1363,11 +1374,12 @@ public class DeployedProcessVersionsCheck {
             "process '%s' of workflow module '%s', adapter '%s'"
                 .formatted(bpmnProcessId, workflowModuleId, adapterId),
             """
-                This adapter cannot read the models of the older versions of this BPMN process its \
+                This adapter %s its \
                 BPMS still holds, so VanillaBP cannot tell whether this application still serves \
                 them - the adapter's own log says why. Workflows running on such a version fail \
                 with an incident at a task no @WorkflowTask method serves, which is what this \
-                check exists to report before it happens.""");
+                check exists to report before it happens."""
+                .formatted(CANNOT_READ_THE_MODELS));
 
   }
 
