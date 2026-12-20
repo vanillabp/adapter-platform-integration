@@ -178,9 +178,11 @@ These are the top-level modules, by directory name:
    waited for. `CapturedOutput` uses it to wait for a sentence in the output. A test waits where
    another thread brings about what it checks. A wait which asks a BPMS cluster names how often it
    may ask, so the cluster is not asked ten times a second.<br>
-   `ErrorCodesReachingTheEngine` reads the main sources of an adapter. It reports each place which
-   hands a BPMN error code to the engine without the scoping helper. The adapter names the calls
-   which do that, and the check stays the same for all adapters.<br>
+   `IdentifiersReachingTheEngine` reads the main sources of an adapter. It reports each place which
+   hands a BPMN error code, a message name, a signal name or an escalation code to the engine
+   without the scoping helper. The adapter names the calls which do that, per kind, and the check
+   stays the same for all adapters. `ErrorCodesReachingTheEngine` is the same check for error codes
+   alone.<br>
    `StartupFindingsReader` reads what VanillaBP found while an application started, one entry per
    finding. A test then asserts the scope and the message of the same finding.
 7. **bpms-double:**<br>
