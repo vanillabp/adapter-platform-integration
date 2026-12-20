@@ -159,7 +159,7 @@ public class AMessageStartsOnlyItsOwnProcessTest {
             workflows:
               TimerProcess:
                 allow-full-sync-with-bpms: true
-                declared-aggregate-values: [ "*" ]
+                declared-aggregate-values: [ amount ]
       """;
 
   @BeforeEach

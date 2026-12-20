@@ -47,8 +47,6 @@ vanillabp:
       workflows:
         DummyProcess:
           allow-full-sync-with-bpms: true
-          declared-aggregate-values:
-            - '*'
           adapters:
             the-bpms:
               extensions:
@@ -81,7 +79,5 @@ vanillabp:
                   position: task
         UnnotedProcess:
           allow-full-sync-with-bpms: true
-          declared-aggregate-values:
-            - '*'
 extension-module:
   nothing: there

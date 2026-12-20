@@ -26,6 +26,11 @@ import io.vanillabp.integration.workflowmodule.WorkflowModuleAutoConfiguration;
  * elements of the model in its <code>wireBpmn</code>. The start ends if an element has
  * methods, but none for the version the BPMS gave the model. It is the same check as for
  * the <code>&#64;WorkflowTask</code> methods, run by Spring Boot.
+ * <p>
+ * A negative assertion on the message has a partner which turns red when the text changes.
+ * Two of them name typed words which no other assertion of this class names. So each has a
+ * second one next to it which reads the words from {@link DeployedProcessVersionsCheck}, and
+ * those move with the text.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class ExtensionElementsOfTheDeployedVersionTest {
@@ -96,6 +101,15 @@ public class ExtensionElementsOfTheDeployedVersionTest {
             + message);
         Assertions.assertFalse(message.contains("the process itself"), "no method notes the process: "
             + message);
+        // a task without a method always brings this sentence, and a process without one is
+        // named by these words. Both come from the check, so a changed text keeps them right
+        Assertions.assertFalse(
+            message.contains(DeployedProcessVersionsCheck.A_TASK_WITHOUT_A_METHOD_STOPS_EVERY_WORKFLOW),
+            "the task is served: "
+                + message);
+        Assertions.assertFalse(message.contains(DeployedProcessVersionsCheck.THE_PROCESS_ITSELF),
+            "no method notes the process: "
+                + message);
       }
     } finally {
       ProcessVersionsTest.VersionsConfiguration.DEPLOYED.set(null);

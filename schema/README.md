@@ -82,6 +82,12 @@ The columns which hold a moment have no time zone. The stores write and read the
 decision 151 in the repository's DECISIONS.md). `TheStoresWriteTheirTimestampsInUtcTest` holds it on H2 and on
 PostgreSQL.
 
+A query of your own which compares such a column with the clock has to compare with UTC as well.
+On PostgreSQL that is `now() AT TIME ZONE 'UTC'`. Plain `now()` or `CURRENT_TIMESTAMP` is the time
+of the database session, and the result is off by the zone of that session. The wiki page
+[Scaling to zero](https://github.com/vanillabp/adapter-platform-integration/wiki/Scaling-to-zero)
+has the tested query which counts the due outbox entries.
+
 ## Which databases
 
 |                Database                 | Shipped |                     Tested here                     |

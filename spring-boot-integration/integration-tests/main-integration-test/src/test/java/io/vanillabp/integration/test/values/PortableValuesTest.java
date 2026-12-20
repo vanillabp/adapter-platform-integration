@@ -44,6 +44,10 @@ import lombok.Getter;
  * The declaration of a <code>&#64;TaskParam</code> can be written at four levels, and the
  * most specific one wins. The test starts every level. A level which binds but is never
  * read looks exactly like a level which works.
+ * <p>
+ * A negative assertion on a message names words which a positive assertion of this class
+ * names as well. Then a changed text turns the positive one red, and the negative one cannot
+ * pass by accident.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class PortableValuesTest {
@@ -162,7 +166,7 @@ public class PortableValuesTest {
     boot(
         failure -> {
           final var message = refusalIn(failure);
-          Assertions.assertTrue(message.contains("'amount'"), message);
+          Assertions.assertTrue(message.contains("the aggregate value 'amount'"), message);
           Assertions.assertTrue(message.contains("java.math.BigDecimal"), message);
           Assertions.assertTrue(message.contains("TO the BPMS"), message);
           Assertions.assertTrue(message.contains("'"

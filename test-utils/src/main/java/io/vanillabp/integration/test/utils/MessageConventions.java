@@ -46,11 +46,6 @@ public final class MessageConventions {
   private static final Pattern WORDS_PULLED_APART = Pattern.compile("\\w {2,}\\w");
 
   /**
-   * A string in the source: a plain literal, with its escapes as they are written.
-   */
-  private static final Pattern STRING_LITERAL = Pattern.compile("\"((?:[^\"\\\\\\n]|\\\\.)*)\"");
-
-  /**
    * A line of a text block which is continued into the next one and ends with a word.
    * <p>
    * The continuation joins the two lines with nothing between them. So a word at the end
@@ -60,6 +55,8 @@ public final class MessageConventions {
    * written that way on purpose, and this repository has such lines.
    */
   private static final Pattern CONTINUED_AFTER_A_WORD = Pattern.compile("\\w\\\\$");
+
+  private static final String TEXT_BLOCK_DELIMITER = "\"\"\"";
 
   /**
    * What a check found: one string whose sentence does not read as one.
@@ -192,6 +189,12 @@ public final class MessageConventions {
   }
 
   /**
+   * Reads the source once from start to end, the way the compiler reads it. A text block
+   * can close and the next one open on the same line, and the formatter writes it like
+   * that. So a reader which goes line by line loses track of which delimiter opens and
+   * which one closes. Comments are skipped. They reach nobody, and a quote or an
+   * apostrophe in a comment would otherwise look like the start of a string.
+   *
    * @param file The source file, for the finding
    * @param source What it holds
    * @return What was found in it
@@ -201,19 +204,33 @@ public final class MessageConventions {
       final String source) {
 
     final var found = new ArrayList<BrokenMessage>();
-    final var lines = source.split("\n", -1);
-    for (var lineNumber = 0; lineNumber < lines.length; lineNumber++) {
-      final var line = lines[lineNumber];
-      if (opensATextBlock(line)) {
-        final var closing = closingLineOf(lines, lineNumber);
-        report(found, file, lineNumber + 1, textBlockValue(lines, lineNumber, closing));
-        lineNumber = closing;
-        continue;
+    var line = 1;
+    var at = 0;
+    while (at < source.length()) {
+      final int next;
+      if (source.startsWith("//", at)) {
+        next = endOfLine(source, at);
+      } else if (source.startsWith("/*", at)) {
+        final var endOfComment = source.indexOf("*/", at + 2);
+        next = endOfComment < 0 ? source.length() : endOfComment + 2;
+      } else if (source.startsWith(TEXT_BLOCK_DELIMITER, at)) {
+        // the text starts on the line after the opening delimiter
+        final var text = Math.min(endOfLine(source, at) + 1, source.length());
+        final var closing = closingDelimiterOfTextBlock(source, text);
+        report(found, file, line, textBlockValue(source.substring(text, closing)));
+        next = Math.min(closing + TEXT_BLOCK_DELIMITER.length(), source.length());
+      } else if (source.charAt(at) == '"') {
+        final var closing = endOfLiteral(source, at + 1, '"');
+        report(found, file, line, unescaped(source.substring(at + 1, closing)));
+        next = behindLiteral(source, closing, '"');
+      } else if (source.charAt(at) == '\'') {
+        // a character literal, so a quote inside it does not open a string
+        next = behindLiteral(source, endOfLiteral(source, at + 1, '\''), '\'');
+      } else {
+        next = at + 1;
       }
-      final var literals = STRING_LITERAL.matcher(line);
-      while (literals.find()) {
-        report(found, file, lineNumber + 1, unescaped(literals.group(1)));
-      }
+      line += newlinesBetween(source, at, next);
+      at = next;
     }
     return found;
 
@@ -241,130 +258,106 @@ public final class MessageConventions {
   }
 
   /**
-   * Whether a line opens a text block. A line with the opening AND the closing delimiter
-   * is a one-line text block. Its value has no indentation to lose, so it is read as a
-   * plain string.
-   *
-   * @param line The line
-   * @return Whether the text block goes on below this line
+   * @param source The source
+   * @param from Where the text of the text block starts
+   * @return Where its closing delimiter starts, or the end of the source where it holds
+   *         none
    */
-  private static boolean opensATextBlock(
-      final String line) {
+  private static int closingDelimiterOfTextBlock(
+      final String source,
+      final int from) {
 
-    return countOf(line, "\"\"\"") == 1;
-
-  }
-
-  /**
-   * @param lines The source
-   * @param opening The line holding the opening delimiter
-   * @return The line holding the closing delimiter, or the last line where the source
-   *         holds none
-   */
-  private static int closingLineOf(
-      final String[] lines,
-      final int opening) {
-
-    for (var line = opening + 1; line < lines.length; line++) {
-      if (lines[line].contains("\"\"\"")) {
-        return line;
+    var at = from;
+    while (at < source.length()) {
+      if (source.charAt(at) == '\\') {
+        // an escaped quote does not close the text block
+        at += 2;
+      } else if (source.startsWith(TEXT_BLOCK_DELIMITER, at)) {
+        return at;
+      } else {
+        at++;
       }
     }
-    return lines.length - 1;
+    return source.length();
 
   }
 
   /**
-   * What a text block hands the reader: its indentation stripped the way Java strips it,
-   * and its line continuations joined.
+   * @param source The source
+   * @param from The first character inside the literal
+   * @param quote The character which closes it
+   * @return Where the closing character is, or where the line ends if it holds none
+   */
+  private static int endOfLiteral(
+      final String source,
+      final int from,
+      final char quote) {
+
+    var at = from;
+    while (at < source.length()) {
+      final var character = source.charAt(at);
+      if ((character == quote) || (character == '\n')) {
+        return at;
+      }
+      at += character == '\\' ? 2 : 1;
+    }
+    return source.length();
+
+  }
+
+  /**
+   * @param source The source
+   * @param end What {@link #endOfLiteral(String, int, char)} returned
+   * @param quote The character which closes the literal
+   * @return Where reading goes on
+   */
+  private static int behindLiteral(
+      final String source,
+      final int end,
+      final char quote) {
+
+    final var closed = (end < source.length()) && (source.charAt(end) == quote);
+    return closed ? end + 1 : Math.min(end, source.length());
+
+  }
+
+  private static int endOfLine(
+      final String source,
+      final int from) {
+
+    final var end = source.indexOf('\n', from);
+    return end < 0 ? source.length() : end;
+
+  }
+
+  private static int newlinesBetween(
+      final String source,
+      final int from,
+      final int to) {
+
+    var newlines = 0;
+    for (var at = from; at < Math.min(to, source.length()); at++) {
+      if (source.charAt(at) == '\n') {
+        newlines++;
+      }
+    }
+    return newlines;
+
+  }
+
+  /**
+   * What a text block hands the reader. Java takes off the indentation the way
+   * {@link String#stripIndent()} does, the line before the closing delimiter included.
+   * Then it joins the lines which end with a backslash.
    *
-   * @param lines The source
-   * @param opening The line holding the opening delimiter
-   * @param closing The line holding the closing delimiter
+   * @param text What the source holds between the line of the opening delimiter and the
+   *          closing delimiter
    * @return The value, its lines separated by a newline
    */
   private static String textBlockValue(
-      final String[] lines,
-      final int opening,
-      final int closing) {
+      final String text) {
 
-    final var body = new ArrayList<String>();
-    for (var line = opening + 1; line < closing; line++) {
-      body.add(lines[line]);
-    }
-    // The closing delimiter may stand at the end of the last line of text. That line is
-    // then part of the text like any other.
-    final var beforeTheClosingDelimiter = lines[closing].substring(0, lines[closing].indexOf("\"\"\""));
-    if (!beforeTheClosingDelimiter.isBlank()) {
-      body.add(beforeTheClosingDelimiter);
-    }
-    final var indentation = incidentalIndentationOf(
-        body,
-        beforeTheClosingDelimiter.isBlank() ? lines[closing] : null);
-    final var value = new StringBuilder();
-    var continued = false;
-    for (final var line : body) {
-      final var stripped = stripped(line, indentation);
-      if (!continued && !value.isEmpty()) {
-        value.append('\n');
-      }
-      continued = stripped.endsWith("\\");
-      value.append(continued ? stripped.substring(0, stripped.length() - 1) : stripped);
-    }
-    return unescaped(value.toString());
-
-  }
-
-  /**
-   * How much of the indentation of a text block belongs to the source and not to the
-   * value. It is the smallest indentation of the lines which hold something and of the
-   * line with the closing delimiter.
-   *
-   * @param body The lines of the text, the one carrying the closing delimiter behind it
-   *          included
-   * @param closing The line holding the closing delimiter alone, <code>null</code> where
-   *          text stands in front of that delimiter
-   * @return The number of spaces Java takes off every line
-   */
-  private static int incidentalIndentationOf(
-      final List<String> body,
-      final String closing) {
-
-    var indentation = closing == null ? Integer.MAX_VALUE : indentationOf(closing);
-    for (final var line : body) {
-      if (line.isBlank()) {
-        continue;
-      }
-      indentation = Math.min(indentation, indentationOf(line));
-    }
-    return indentation;
-
-  }
-
-  private static int indentationOf(
-      final String line) {
-
-    var spaces = 0;
-    while ((spaces < line.length()) && (line.charAt(spaces) == ' ')) {
-      spaces++;
-    }
-    return spaces;
-
-  }
-
-  /**
-   * @param line One line of a text block
-   * @param indentation What Java takes off it
-   * @return The line as the reader gets it, without the trailing spaces Java drops
-   */
-  private static String stripped(
-      final String line,
-      final int indentation) {
-
-    final var withoutIndentation = line.length() > indentation
-        ? line.substring(indentation)
-        : line.strip();
-    return withoutIndentation.stripTrailing();
+    return unescaped(text.stripIndent().replace("\\\n", ""));
 
   }
 
@@ -382,20 +375,6 @@ public final class MessageConventions {
     return text
         .replace("\\n", "\n")
         .replace("\\\"", "\"");
-
-  }
-
-  private static int countOf(
-      final String line,
-      final String what) {
-
-    var occurrences = 0;
-    var found = line.indexOf(what);
-    while (found >= 0) {
-      occurrences++;
-      found = line.indexOf(what, found + what.length());
-    }
-    return occurrences;
 
   }
 

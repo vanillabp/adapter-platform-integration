@@ -20,6 +20,10 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * The file of {@link UnclaimedBpmnProcessTest}, but without the line which says that
  * something else serves the second process. The start cannot tell a forgotten workflow
  * service from a process which somebody else serves. So it ends and names both ways out.
+ * <p>
+ * A negative assertion on a message names words which a positive assertion of this class
+ * names as well. Then a changed text turns the positive one red, and the negative one cannot
+ * pass by accident.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class UnclaimedBpmnProcessEndsTheBootTest {
@@ -46,7 +50,7 @@ public class UnclaimedBpmnProcessEndsTheBootTest {
           if ((current.getMessage() != null) && current.getMessage().contains(REFUSAL)) {
             final var message = current.getMessage();
             assertTrue(message.contains("Workflow module 'test-module'"), message);
-            assertTrue(message.contains("process 'Called' of file"), message);
+            assertTrue(message.contains("- process 'Called' of file"), message);
             assertTrue(message.contains("CallingAndCalled.bpmn"), message);
             assertTrue(message.contains("@WorkflowService(bpmnProcess"), message);
             assertTrue(

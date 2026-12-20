@@ -33,7 +33,10 @@ import io.vanillabp.integration.adapter.migration.config.MigrationAdapterPropert
  * and the overlay classes of adapters and extensions, because their types live in packages
  * below <code>io.vanillabp</code> as well. A VanillaBP type there is always a section. A single
  * value is a JDK type or an enum, and enums are left out. Every other binding of the
- * application stays as it is.
+ * application stays as it is. For the platform,
+ * {@code EveryVanillaBpTypeOfTheConfigurationIsASectionTest} checks this rule. An adapter can run
+ * the same check of <code>test-utils</code>, {@code ConfigurationSections}, on its own overlay
+ * class.
  */
 public final class EmptySections {
 

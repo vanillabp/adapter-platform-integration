@@ -112,6 +112,17 @@ public class DeployedProcessVersionsCheck {
       + "would stop at such a task with an incident.";
 
   /**
+   * How the message which ends the start names the process as an element. An extension may
+   * serve the process itself and not one of its elements, and then this stands where an
+   * element's id would stand.
+   * <p>
+   * Public for tests, see {@link #A_VERSION_OF_A_PROCESS}. A test which asserts that the
+   * process is NOT named reads the words from here. Then a changed text does not make that
+   * assertion pass by accident.
+   */
+  public static final String THE_PROCESS_ITSELF = "the process itself";
+
+  /**
    * Which of the given tasks no <code>&#64;WorkflowTask</code> method serves in that
    * version. The {@link WorkflowTaskRegistry} answers it, because only it knows the version
    * ranges of the methods.

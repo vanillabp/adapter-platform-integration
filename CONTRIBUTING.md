@@ -205,6 +205,35 @@ declare it themselves. They compiled against the copy which another module passe
 reads the POMs of this repository, which are the files we publish. It fails when a build tool is
 declared in a way which hands it to an application.
 
+## A module declares what it uses
+
+A module declares every library its code uses, with the scope the code really needs. It does not
+rely on another dependency which happens to bring the library along. That works until the other
+dependency leaves. Then a module which nobody touched breaks. It happened here. The gruelbox library
+left `spring-boot-integration/runtime`. Then `testCompile` failed, because `jackson-databind` had come
+in through gruelbox. And the javadoc check failed, because `jackson-annotations` had come in the same
+way. An optional library is the dangerous kind. It is on our own compile path and on nobody else's.
+
+`./mvnw test-compile dependency:analyze` lists two cases for each module:
+
+- **Used undeclared dependencies.** Declare each one in the module which uses it, with the scope it
+  really needs.
+- **Declared unused dependencies.** Read them, do not obey them. The plugin reads bytecode. So it
+  calls a dependency unused which is needed only at runtime, by javadoc or by an annotation
+  processor. Remove one only for a reason, and give the reason in the commit message. Keep one
+  against the plugin with a comment in the POM which says why. Some kinds are known and need no
+  comment: a Spring Boot starter, a JDBC driver, a Quarkus extension and its deployment half, a test
+  engine, the BPMS double, the support module of a platform, Lombok and other annotation processors.
+  A test application needs all of them at runtime only.
+
+**Whoever removes a dependency compiles AND runs the javadoc check.** The javadoc plugin reads the
+annotations of every class it resolves. So a missing annotation library fails the javadoc check
+while the compiler is still green. The check runs in the phase `package`, so `./mvnw install
+-DskipTests` runs both.
+
+The analysis is not bound into the build. With `failOnWarning` it would fail on every dependency of
+the second kind, until each one is excluded by name.
+
 ## A POM comment says what this POM does
 
 A comment in a POM says what this POM sets, and why that differs from the default. It does not

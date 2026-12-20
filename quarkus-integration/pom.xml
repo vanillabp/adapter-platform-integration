@@ -38,6 +38,14 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
+      <!-- the tests build their archives with the ShrinkWrap API, which quarkus-junit brings
+           through shrinkwrap-depchain. The Quarkus BOM manages only that chain, 1.2.6, and not
+           the API in it. Raise it together with the chain when Quarkus does -->
+      <dependency>
+        <groupId>org.jboss.shrinkwrap</groupId>
+        <artifactId>shrinkwrap-api</artifactId>
+        <version>1.2.6</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
 
