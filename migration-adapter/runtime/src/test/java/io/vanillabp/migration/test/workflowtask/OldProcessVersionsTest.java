@@ -531,7 +531,7 @@ public class OldProcessVersionsTest {
     final var second = check();
 
     assertEquals(1, first.size(), first.toString());
-    assertTrue(first.get(0).contains("cannot read the models"), first.get(0));
+    assertTrue(first.get(0).contains(DeployedProcessVersionsCheck.CANNOT_READ_THE_MODELS), first.get(0));
     assertEquals(first, second, "the same adapter does not say it a second time");
 
   }

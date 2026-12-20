@@ -83,6 +83,17 @@ public final class DeliveryRecords {
   public static final String NO_DELIVERY_LOG = "no TaskDeliveryLog is available";
 
   /**
+   * The words of the notice about open tasks which an adapter holds and the delivery log has
+   * no record of. The number of tasks stands in front of them.
+   * <p>
+   * Public for adapter tests, see {@link #NO_DELIVERY_LOG}. A test which asserts that the
+   * notice is NOT given reads the words from here. Then a changed text does not make that
+   * assertion pass by accident.
+   */
+  public static final String OPEN_TASKS_WITHOUT_A_RECORD = "open task(s) of this BPMN process which VanillaBP has "
+      + "no record of";
+
+  /**
    * How many open tasks are remembered as reported. It is a limit and not a growing set. The
    * entry is a hint, and forgetting one costs one repeated WARN.
    */
@@ -1236,8 +1247,7 @@ public final class DeliveryRecords {
                   "process '%s' of workflow module '%s', adapter '%s'"
                       .formatted(bpmnProcessId, workflowModuleId, adapter.getAdapterId()),
                   """
-                      This adapter holds %d open task(s) of this BPMN process which VanillaBP has \
-                      no record of. It remembers a delivery from the moment your handler ran, so \
+                      This adapter holds %d %s. It remembers a delivery from the moment your handler ran, so \
                       tasks which were already open before this application first ran are not in \
                       that memory: the next delivery of each of them runs the @WorkflowTask method \
                       a SECOND time, which is what happens without the record and what VanillaBP 1 \
@@ -1246,7 +1256,7 @@ public final class DeliveryRecords {
                       just as well be a handler which crashed halfway. So keep the guards in your \
                       handlers until this number is zero, which it becomes as each of those tasks \
                       is delivered once."""
-                      .formatted(open));
+                      .formatted(open, OPEN_TASKS_WITHOUT_A_RECORD));
         });
 
   }

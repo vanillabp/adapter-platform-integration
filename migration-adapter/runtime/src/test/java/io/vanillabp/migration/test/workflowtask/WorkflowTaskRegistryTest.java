@@ -1312,6 +1312,7 @@ public class WorkflowTaskRegistryTest {
           () -> registry.validateNoUnwiredWorkflowTaskMethods(MODULE));
 
       final var message = exception.getMessage();
+      assertTrue(message.contains(WorkflowTaskRegistry.MATCHING_NO_TASK), message);
       assertTrue(message.contains("withResolver"));
       assertTrue(message.contains("fix the annotation"));
 

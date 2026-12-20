@@ -51,6 +51,16 @@ import io.vanillabp.integration.spi.TransactionRunner;
  */
 public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInvoker, BpmsInitiatedStartInvoker, WorkflowEndedInvoker, DeclaredBpmnProcesses {
 
+  /**
+   * The words of the message which ends the start where a <code>&#64;WorkflowTask</code>
+   * method matches no task of any BPMN process its workflow module wired.
+   * <p>
+   * It is public so that a test of an adapter reads the words from here (see decision 105 in
+   * the repository's DECISIONS.md). Then a changed text changes no adapter test, and a
+   * renamed constant breaks its build.
+   */
+  public static final String MATCHING_NO_TASK = "matching no task of any wired BPMN process";
+
   private static final Logger log = LoggerFactory.getLogger(WorkflowTaskRegistry.class);
 
   private record RegistryKey(
@@ -1060,7 +1070,9 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
       return;
     }
     final var message = new StringBuilder(
-        "@WorkflowTask methods of workflow module '%s' matching no task of any wired BPMN process:"
+        ("@WorkflowTask methods of workflow module '%s' "
+            + MATCHING_NO_TASK
+            + ":")
             .formatted(workflowModuleId));
     unwiredByMethod
         .values()

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.vanillabp.integration.adapter.migration.config.AdapterConfigProperties;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.adapter.migration.processservice.DeliveryRecords;
 import io.vanillabp.integration.adapter.migration.processservice.MigrationProcessService;
 import io.vanillabp.integration.adapter.spi.MigratableProcessService;
 import io.vanillabp.integration.extension.spi.resolver.PhaseTwoOutboxResolver;
@@ -415,8 +416,8 @@ public class PersistedAdapterIdTest {
 
     final var output = String.join("\n", infoLoggedBy(service::validatePersistedAdapterIdsAtStartup));
 
-    assertTrue(output.contains("12 open task(s)"), output);
-    assertTrue(output.contains("no record of"), output);
+    assertTrue(output.contains("12 "
+        + DeliveryRecords.OPEN_TASKS_WITHOUT_A_RECORD), output);
     assertTrue(output.contains("a SECOND time"), output);
     assertTrue(output.contains("keep the guards"), output);
     assertTrue(output.contains(MODULE), output);
