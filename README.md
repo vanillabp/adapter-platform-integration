@@ -18,6 +18,19 @@ code with annotations, and VanillaBP does the rest. To bring it to life, we inte
 [supported platform](#documentation-and-supported-platforms). The aim is a good experience for the
 developer, in the way each platform usually works.
 
+1. [Documentation and supported platforms](#documentation-and-supported-platforms)<br>
+   The platforms VanillaBP supports, their coverage, and the versions this release is tested against.
+2. [Learn when a version of the platform changes](#learn-when-a-version-of-the-platform-changes)<br>
+   For maintainers of an adapter: how to hear about a new release and the versions it promises.
+3. [Contribution](#contribution)<br>
+   Where to start, the modules, the rules worth knowing, and how to build.
+4. [Decision log](#decision-log)<br>
+   The decisions the code relies on, and how the code cites them.
+5. [Noteworthy & Contributors](#noteworthy--contributors)<br>
+   Who built VanillaBP, and why.
+6. [License](#license)<br>
+   The license, Apache 2.0.
+
 ## Documentation and supported platforms
 
 These platforms are supported today:

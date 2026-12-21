@@ -14,6 +14,29 @@ the sections below into one document. A team without access to this workspace ca
 to bottom. If you build an EXTENSION, the same document for that side is
 [`EXTENSION-AUTHORS.md`](./EXTENSION-AUTHORS.md).
 
+1. [Two kinds of plug-ins: adapters and extensions](#two-kinds-of-plug-ins-adapters-and-extensions)<br>
+   An adapter owns the model and talks to one BPMS. An extension only adds to the deployment.
+2. [Features](#features)<br>
+   Everything the core does, from the election of a BPMS to extensions. The section starts with a list of its parts.
+3. [The older versions a BPMS still holds](#the-older-versions-a-bpms-still-holds)<br>
+   The check whether the application still serves every version a BPMS keeps.
+4. [Only portable values reach the BPMS](#only-portable-values-reach-the-bpms)<br>
+   The check that the types of the values which travel survive the way there and back.
+5. [An expression in the model binds the data model](#an-expression-in-the-model-binds-the-data-model)<br>
+   What an expression in a BPMN model ties to your Java classes and to one BPMS.
+6. [Two writers on one workflow aggregate](#two-writers-on-one-workflow-aggregate)<br>
+   What happens when two branches of one workflow write the same aggregate.
+7. [What a start says about itself](#what-a-start-says-about-itself)<br>
+   Every check reports its finding once, in one block at the end of the start.
+8. [What an operator gets to see](#what-an-operator-gets-to-see)<br>
+   The metrics, the log context and the health of each delivery.
+9. [Modules](#modules)<br>
+   The artifacts of this module and what each one holds.
+10. [Noteworthy & Contributors](#noteworthy--contributors)<br>
+    Who built VanillaBP, and why.
+11. [License](#license)<br>
+    The license, Apache 2.0.
+
 ## Two kinds of plug-ins: adapters and extensions
 
 Everything which takes part in deploying a workflow module implements
@@ -39,6 +62,33 @@ possible without changes to the business code:
 
 1. Migrating within the same BPMS (on-premises to SaaS, or between versions).
 2. Migrating from one BPMS to another (e.g. Camunda 7 to Camunda 8).
+
+The parts of this section:
+
+- [BPMS election by prioritized adapters](#bpms-election-by-prioritized-adapters)
+- [Awareness contract (`WorkflowAwareness`)](#awareness-contract-workflowawareness)
+- [An ended workflow lets go of its hint](#an-ended-workflow-lets-go-of-its-hint)
+- [Sizing the election cache, and knowing when to](#sizing-the-election-cache-and-knowing-when-to)
+- [Waiting for a workflow to become visible](#waiting-for-a-workflow-to-become-visible)
+- [What an election costs a caller which holds a transaction](#what-an-election-costs-a-caller-which-holds-a-transaction)
+- [The election may carry the BPMS' own id of the workflow](#the-election-may-carry-the-bpms-own-id-of-the-workflow)
+- [Deployment pipeline](#deployment-pipeline)
+- [Name-clash avoidance (`NameClashAvoidanceSupport`)](#name-clash-avoidance-nameclashavoidancesupport)
+- [Workflow-task processing](#workflow-task-processing)
+- [Phase one and phase two (`PhaseTwoOutbox` SPI)](#phase-one-and-phase-two-phasetwooutbox-spi)
+- [Telling the application that a workflow ended (`WorkflowEndedInvoker`)](#telling-the-application-that-a-workflow-ended-workflowendedinvoker)
+- [The core probes what it still believes is open](#the-core-probes-what-it-still-believes-is-open)
+- [Broadcasting signals](#broadcasting-signals)
+- [Pushing a changed aggregate (`aggregateChanged`)](#pushing-a-changed-aggregate-aggregatechanged)
+- [The start of a workflow (`BpmsInitiatedStartInvoker`)](#the-start-of-a-workflow-bpmsinitiatedstartinvoker)
+- [Viewer/history API (read path)](#viewerhistory-api-read-path)
+- [Aggregate persistence](#aggregate-persistence)
+- [What the platform hands a process service (`MigrationProcessService.Builder`)](#what-the-platform-hands-a-process-service-migrationprocessservicebuilder)
+- [What the platform hands an adapter (`AdapterCollaborators`)](#what-the-platform-hands-an-adapter-adaptercollaborators)
+- [A message time-to-live means the same on every BPMS (`MessageTimeToLiveResolver`)](#a-message-time-to-live-means-the-same-on-every-bpms-messagetimetoliveresolver)
+- [The transaction the work runs in](#the-transaction-the-work-runs-in)
+- [Extensions](#extensions)
+- [Parts which do not belong together (`VanillaBpParts`)](#parts-which-do-not-belong-together-vanillabpparts)
 
 ### BPMS election by prioritized adapters
 

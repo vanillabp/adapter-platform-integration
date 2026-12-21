@@ -5,6 +5,19 @@
 This is the runtime module of the VanillaBP Quarkus extension. At runtime, it connects to the
 [VanillaBP migration adapter](../../migration-adapter).
 
+1. [The transaction VanillaBP writes in](#the-transaction-vanillabp-writes-in)<br>
+   How the module builds the transaction runner of the application.
+2. [Running a check right before the commit](#running-a-check-right-before-the-commit)<br>
+   A check in phase one may ask the BPMS, and it asks as late as possible.
+3. [Phase-two outbox](#phase-two-outbox)<br>
+   How the outbox sends what the application asked of its BPMS after the commit.
+4. [Optional extensions and the native image](#optional-extensions-and-the-native-image)<br>
+   Why a native image reaches no class which names an optional MongoDB type.
+5. [Noteworthy & Contributors](#noteworthy--contributors)<br>
+   Who built VanillaBP, and why.
+6. [License](#license)<br>
+   The license, Apache 2.0.
+
 ## The transaction VanillaBP writes in
 
 `TransactionRunnerProducer` builds both parts of it, once for the application, and produces them

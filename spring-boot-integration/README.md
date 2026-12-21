@@ -7,6 +7,23 @@ dependencies. So the Spring Boot platform integration of VanillaBP is also such 
 module. It uses the autoconfiguration of Spring Boot to make the developer's work as easy as
 possible.
 
+1. [Modules](#modules)<br>
+   The runtime, the support module and the integration tests.
+2. [An application without a BPMS adapter](#an-application-without-a-bpms-adapter)<br>
+   How an application which forgot its adapter still gets told.
+3. [Which class is the workflow service](#which-class-is-the-workflow-service)<br>
+   How the discovery finds `@WorkflowService` beans, superclasses included.
+4. [Configuration binding](#configuration-binding)<br>
+   How Spring Boot binds the `vanillabp.*` tree which the core models once.
+5. [The store of processed task deliveries](#the-store-of-processed-task-deliveries)<br>
+   The two implementations of the task delivery log, and which one an aggregate gets.
+6. [What is published where](#what-is-published-where)<br>
+   Metrics and health, both optional.
+7. [Noteworthy & Contributors](#noteworthy--contributors)<br>
+   Who built VanillaBP, and why.
+8. [License](#license)<br>
+   The license, Apache 2.0.
+
 ## Modules
 
 1. **[runtime](./runtime):**<br>

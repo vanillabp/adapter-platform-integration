@@ -6,6 +6,23 @@ The tables which VanillaBP needs. This module is for applications which create t
 schema themselves and do not let the runtime do it. Nothing in this module is code. It ships a
 Liquibase changelog and the SQL generated from it.
 
+1. [Why an artifact of its own](#why-an-artifact-of-its-own)<br>
+   For applications which apply a reviewed schema themselves.
+2. [What is in it](#what-is-in-it)<br>
+   The four tables, and the files the artifact ships.
+3. [Why the SQL is generated and not written](#why-the-sql-is-generated-and-not-written)<br>
+   Liquibase writes the SQL of each database from one changelog.
+4. [Which databases](#which-databases)<br>
+   The databases which get a file, and which of them a test covers.
+5. [Why the versions live in separate files](#why-the-versions-live-in-separate-files)<br>
+   A changeset which reached a database must never change.
+6. [Releasing, and opening the next version](#releasing-and-opening-the-next-version)<br>
+   The script which pins a released version and opens the next one.
+7. [Adding a change in a later version](#adding-a-change-in-a-later-version)<br>
+   The rules for a new changeset.
+8. [How the build produces the SQL](#how-the-build-produces-the-sql)<br>
+   The steps which turn the changelog into SQL files.
+
 ## Why an artifact of its own
 
 In some applications, the schema is a reviewed and versioned artifact, and a deployment pipeline

@@ -4,6 +4,15 @@
 
 Integration tests which make sure that things work as they should.
 
+1. [Modules](#modules)<br>
+   The test modules and what each one proves.
+2. [Why these applications allow the full sync](#why-these-applications-allow-the-full-sync)<br>
+   Why their test aggregates send every attribute to the BPMS.
+3. [Noteworthy & Contributors](#noteworthy--contributors)<br>
+   Who built VanillaBP, and why.
+4. [License](#license)<br>
+   The license, Apache 2.0.
+
 ## Modules
 
 1. **[native-image-tests](./native-image-tests):**<br>
