@@ -719,7 +719,7 @@ public class PublishedPomsTest {
           <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-dependencies</artifactId>
-            <version>4.1.3</version>
+            <version>4.2.1</version>
             <type>pom</type>
             <scope>import</scope>
           </dependency>
