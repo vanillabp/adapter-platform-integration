@@ -24,7 +24,6 @@ import io.vanillabp.integration.test.persistence.MongoRepositoryAggregateReposit
 import io.vanillabp.integration.test.persistence.MongoRepositoryWorkflowService;
 import io.vanillabp.integration.test.persistence.PhaseTwoRecorder;
 import io.vanillabp.integration.test.persistence.SingleTaskWiringSource;
-import io.vanillabp.integration.test.utils.ContainerImages;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import jakarta.inject.Inject;
 import jakarta.transaction.Status;
@@ -80,7 +79,6 @@ public class MongoDispatchRightAfterTheCommitTest {
           .addAsResource(new StringAsset("not parsed by the dummy adapter"), "processes/dummy/TestProcess.bpmn")
           .addAsResource("workflow-module-descriptor/workflow-module", "META-INF/workflow-module"))
       .overrideConfigKey("quarkus.mongodb.database", DATABASE)
-      .overrideConfigKey("quarkus.mongodb.devservices.image-name", ContainerImages.MONGODB)
       .overrideConfigKey("vanillabp.outbox.poll-interval", POLL_INTERVAL);
 
   @Inject

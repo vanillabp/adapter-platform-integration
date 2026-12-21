@@ -27,6 +27,12 @@
          above. Keep in sync with the property of the same name in
          bpms-double/quarkus/pom.xml. -->
     <quarkus.version>3.40.2.1</quarkus.version>
+    <!-- The MongoDB which the Quarkus Dev Services start in the tests. Keep it equal to
+         ContainerImages.MONGODB in test-utils: the Dev Services do not read that field, and
+         without this value they start their own default, an older MongoDB. A test of
+         default-persistence-mongo-tests fails when the two differ. A machine which needs
+         another version passes -Dmongodb.image, which sets both. -->
+    <mongodb.image>mongo:8.2</mongodb.image>
   </properties>
 
   <dependencyManagement>
@@ -85,6 +91,8 @@
                    RestAssured from it. See "Ports during tests" in the README next to
                    this file. -->
               <quarkus.http.test-port>0</quarkus.http.test-port>
+              <!-- see the property mongodb.image above -->
+              <quarkus.mongodb.devservices.image-name>${mongodb.image}</quarkus.mongodb.devservices.image-name>
               <maven.home>${maven.home}</maven.home>
               <maven.repo>${settings.localRepository}</maven.repo>
               <!--suppress UnresolvedMavenProperty - filled by goal jacoco-maven-plugin:prepare-agent in root pom.xml -->

@@ -89,6 +89,11 @@ machine which needs another version passes `-Dmongodb.image=mongo:7.0` and leave
 alone. The same holds for PostgreSQL (`-Dpostgresql.image`) and for the Kafka broker of the Business
 Cockpit (`-Dkafka.image`). The blueprints repository reads its images the same way.
 
+The Quarkus Dev Services do not read `ContainerImages`. They take the MongoDB image from the
+property `mongodb.image` in [`quarkus-integration/pom.xml`](./quarkus-integration/pom.xml), which
+must name the same version as the field. A test fails when the two differ. Without that property
+the Dev Services start their own default, an older MongoDB.
+
 A full build is big, so count the builds a machine runs at once. We measured this on 2026-09-20 in
 the development container, which has 16 GB of memory and 1 GB of swap. One `./mvnw test` over all 73
 modules used up to 6.3 GB across its Java processes and left 6.6 GB free. Two at once used 10.8 GB

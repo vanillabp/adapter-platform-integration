@@ -29,7 +29,6 @@ import io.vanillabp.integration.test.persistence.MongoRepositoryAggregateReposit
 import io.vanillabp.integration.test.persistence.MongoRepositoryWorkflowService;
 import io.vanillabp.integration.test.persistence.SingleTaskWiringSource;
 import io.vanillabp.integration.test.persistence.StartJobOfTheBpms;
-import io.vanillabp.integration.test.utils.ContainerImages;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.integration.test.utils.outbox.MongoPhaseTwoOutboxReader;
 import jakarta.enterprise.inject.Any;
@@ -71,7 +70,6 @@ public class MongoTwoWritersOfTheStartRowTest {
       // read opens the snapshot of the dispatch's transaction before the start handler runs
       .overrideConfigKey("dummy-adapter.read-aggregate-in-phase-two", "true")
       .overrideConfigKey("quarkus.mongodb.database", DATABASE)
-      .overrideConfigKey("quarkus.mongodb.devservices.image-name", ContainerImages.MONGODB)
       .overrideConfigKey("vanillabp.outbox.poll-interval", "PT0.5S")
       .overrideConfigKey("vanillabp.outbox.attempt-frequency", "PT0.5S");
 
