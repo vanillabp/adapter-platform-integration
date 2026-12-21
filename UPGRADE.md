@@ -19,7 +19,7 @@ Everything else belongs in the wiki, in [`DECISIONS.md`](./DECISIONS.md), or now
 
 This is the upgrade from version 1 to 2.0 on one page. The full list below is the reference.
 
-1. Swap the dependencies: Java 21, Spring Boot 4.1, the new artifact names and the groupId
+1. Swap the dependencies: Java 21, Spring Boot 4.2, the new artifact names and the groupId
    `io.vanillabp`, see [the runtime and the dependencies](#the-runtime-and-the-dependencies). The
    file of your adapter names its artifacts.
 2. Start the application and follow the startup messages until it comes up. Each message names
@@ -99,8 +99,16 @@ The sections follow the order in which you carry out an upgrade.
 |             |   version 1   | version 2 |
 |-------------|---------------|-----------|
 | Java        | 17            | 21        |
-| Spring Boot | 3.5           | 4.1       |
+| Spring Boot | 3.5           | 4.2       |
 | Quarkus     | not supported | 3.37      |
+
+Spring Boot 4.2 is the only Spring Boot line of version 2. An application below Spring Boot 4.2
+moves to it first, while it still runs on version 1, together with the last releases of version 1.
+They were built against Spring Boot 4.1. On Spring Boot 4.2, `spring-boot-support` 1.4.0 and
+`camunda8-spring-boot-adapter` 1.10.1 start the same way as on 4.1. If one of your version-1
+artifacts does not start on Spring Boot 4.2, take Spring Boot 4.1 for this first step, and go from
+there to Spring Boot 4.2 together with version 2. Either way, the changes of Spring Boot 4 and those
+of version 2 do not land in the same step. The wiki page names the last releases of version 1.
 
 Spring Boot 4 split the single artifact `spring-boot-autoconfigure` into one module per technology.
 So a few imports in your own code move:
