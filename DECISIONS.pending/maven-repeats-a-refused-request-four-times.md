@@ -1,7 +1,7 @@
 ### Maven repeats a request which Central refuses with 429 or 503 four times
 
-Decided by the maintainer on 2026-12-21: the count is four. The reason below is proposed by the agent
-and waits for his confirmation.
+Decided by the maintainer on 2026-12-21: the count is four. The reason below was proposed by the
+agent, and the maintainer confirmed it on 2026-12-22.
 
 **What.** `.mvn/maven.config` sets `aether.connector.http.retryHandler.count` and
 `aether.transport.http.retryHandler.count` to `4`. So the resolver repeats one refused request at
