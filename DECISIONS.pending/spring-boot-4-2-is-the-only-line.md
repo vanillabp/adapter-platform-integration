@@ -2,7 +2,7 @@
 
 Decided by the maintainer on 2026-12-21: 4.2 is the only Spring Boot line and the target of the
 upgrade. The paragraph on Spring Boot 4.1 applications he added on 2026-12-22. The upgrade path in
-the paragraph after it is proposed by the agent and waits for his confirmation.
+the paragraph after it was proposed by the agent, and the maintainer confirmed it on 2026-12-22.
 
 **What.** VanillaBP 2 builds, tests and releases against one Spring Boot line, 4.2. The platform
 imports the newest 4.2 release in the POMs which import the Spring Boot BOM, and every Spring
