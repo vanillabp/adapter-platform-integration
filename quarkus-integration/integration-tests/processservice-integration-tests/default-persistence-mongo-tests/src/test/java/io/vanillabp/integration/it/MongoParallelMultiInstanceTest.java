@@ -42,7 +42,6 @@ import io.vanillabp.integration.test.persistence.parallel.ParallelRepositoryAggr
 import io.vanillabp.integration.test.persistence.parallel.ParallelRepositoryAggregateRepository;
 import io.vanillabp.integration.test.persistence.parallel.ParallelRepositoryWorkflowService;
 import io.vanillabp.integration.test.persistence.parallel.Rendezvous;
-import io.vanillabp.integration.test.utils.ContainerImages;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Instance;
@@ -103,7 +102,6 @@ public class MongoParallelMultiInstanceTest {
                   + ".bpmn")
           .addAsResource("workflow-module-descriptor/workflow-module", "META-INF/workflow-module"))
       .overrideConfigKey("quarkus.mongodb.database", "parallel-multi-instance-it")
-      .overrideConfigKey("quarkus.mongodb.devservices.image-name", ContainerImages.MONGODB)
       .overrideConfigKey(workflowKey(REPOSITORY_PROCESS, "allow-full-sync-with-bpms"), "true")
       .overrideConfigKey(workflowKey(REPOSITORY_PROCESS, "declared-aggregate-values"), "iterationRecordIds")
       .overrideConfigKey(workflowKey(ACTIVE_RECORD_PROCESS, "allow-full-sync-with-bpms"), "true")
