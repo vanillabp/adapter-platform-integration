@@ -26,7 +26,7 @@
     <!-- Here, next to the BOM import below which reads it, and not in the aggregator POM
          above. Keep in sync with the property of the same name in
          bpms-double/quarkus/pom.xml. -->
-    <quarkus.version>3.40.2.1</quarkus.version>
+    <quarkus.version>4.0.2</quarkus.version>
     <!-- The MongoDB which the Quarkus Dev Services start in the tests. Keep it equal to
          ContainerImages.MONGODB in test-utils: the Dev Services do not read that field, and
          without this value they start their own default, an older MongoDB. A test of
