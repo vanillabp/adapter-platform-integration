@@ -14,6 +14,29 @@ the sections below into one document. A team without access to this workspace ca
 to bottom. If you build an EXTENSION, the same document for that side is
 [`EXTENSION-AUTHORS.md`](./EXTENSION-AUTHORS.md).
 
+1. [Two kinds of plug-ins: adapters and extensions](#two-kinds-of-plug-ins-adapters-and-extensions)<br>
+   An adapter owns the model and talks to one BPMS. An extension only adds to the deployment.
+2. [Features](#features)<br>
+   Everything the core does, from the election of a BPMS to extensions. The section starts with a list of its parts.
+3. [The older versions a BPMS still holds](#the-older-versions-a-bpms-still-holds)<br>
+   The check whether the application still serves every version a BPMS keeps.
+4. [Only portable values reach the BPMS](#only-portable-values-reach-the-bpms)<br>
+   The check that the types of the values which travel survive the way there and back.
+5. [An expression in the model binds the data model](#an-expression-in-the-model-binds-the-data-model)<br>
+   What an expression in a BPMN model ties to your Java classes and to one BPMS.
+6. [Two writers on one workflow aggregate](#two-writers-on-one-workflow-aggregate)<br>
+   What happens when two branches of one workflow write the same aggregate.
+7. [What a start says about itself](#what-a-start-says-about-itself)<br>
+   Every check reports its finding once, in one block at the end of the start.
+8. [What an operator gets to see](#what-an-operator-gets-to-see)<br>
+   The metrics, the log context and the health of each delivery.
+9. [Modules](#modules)<br>
+   The artifacts of this module and what each one holds.
+10. [Noteworthy & Contributors](#noteworthy--contributors)<br>
+    Who built VanillaBP, and why.
+11. [License](#license)<br>
+    The license, Apache 2.0.
+
 ## Two kinds of plug-ins: adapters and extensions
 
 Everything which takes part in deploying a workflow module implements
@@ -39,6 +62,34 @@ possible without changes to the business code:
 
 1. Migrating within the same BPMS (on-premises to SaaS, or between versions).
 2. Migrating from one BPMS to another (e.g. Camunda 7 to Camunda 8).
+
+The parts of this section:
+
+- [BPMS election by prioritized adapters](#bpms-election-by-prioritized-adapters)
+- [Awareness contract (`WorkflowAwareness`)](#awareness-contract-workflowawareness)
+- [An ended workflow lets go of its hint](#an-ended-workflow-lets-go-of-its-hint)
+- [Sizing the election cache, and knowing when to](#sizing-the-election-cache-and-knowing-when-to)
+- [Waiting for a workflow to become visible](#waiting-for-a-workflow-to-become-visible)
+- [What an election costs a caller which holds a transaction](#what-an-election-costs-a-caller-which-holds-a-transaction)
+- [The election may carry the BPMS' own id of the workflow](#the-election-may-carry-the-bpms-own-id-of-the-workflow)
+- [Deployment pipeline](#deployment-pipeline)
+- [Name-clash avoidance (`NameClashAvoidanceSupport`)](#name-clash-avoidance-nameclashavoidancesupport)
+- [Workflow-task processing](#workflow-task-processing)
+- [Phase one and phase two (`PhaseTwoOutbox` SPI)](#phase-one-and-phase-two-phasetwooutbox-spi)
+  - [What an outbox store promises, and the test which holds it](#what-an-outbox-store-promises-and-the-test-which-holds-it)
+- [Telling the application that a workflow ended (`WorkflowEndedInvoker`)](#telling-the-application-that-a-workflow-ended-workflowendedinvoker)
+- [The core probes what it still believes is open](#the-core-probes-what-it-still-believes-is-open)
+- [Broadcasting signals](#broadcasting-signals)
+- [Pushing a changed aggregate (`aggregateChanged`)](#pushing-a-changed-aggregate-aggregatechanged)
+- [The start of a workflow (`BpmsInitiatedStartInvoker`)](#the-start-of-a-workflow-bpmsinitiatedstartinvoker)
+- [Viewer/history API (read path)](#viewerhistory-api-read-path)
+- [Aggregate persistence](#aggregate-persistence)
+- [What the platform hands a process service (`MigrationProcessService.Builder`)](#what-the-platform-hands-a-process-service-migrationprocessservicebuilder)
+- [What the platform hands an adapter (`AdapterCollaborators`)](#what-the-platform-hands-an-adapter-adaptercollaborators)
+- [A message time-to-live means the same on every BPMS (`MessageTimeToLiveResolver`)](#a-message-time-to-live-means-the-same-on-every-bpms-messagetimetoliveresolver)
+- [The transaction the work runs in](#the-transaction-the-work-runs-in)
+- [Extensions](#extensions)
+- [Parts which do not belong together (`VanillaBpParts`)](#parts-which-do-not-belong-together-vanillabpparts)
 
 ### BPMS election by prioritized adapters
 
@@ -2778,7 +2829,10 @@ the operation. `PhaseOperationRegistryTest` holds the rules the registry enforce
 The core defines the `PhaseTwoOutbox` contract. Since decision 75 of this repository it also writes
 one store against it: the JDBC store which both platforms run. It lives here and takes only its
 connection and its transaction from the platform. The contract holds for that store, for the
-MongoDB ones, and for a store which an application brings itself:
+MongoDB ones, and for a store which an application brings itself. The list
+[What an outbox store promises](#what-an-outbox-store-promises-and-the-test-which-holds-it) below
+says the same rules in short, and names the test which holds each of them. The rules here give the
+details:
 
 - **Scheduling:** `schedule(call)` MUST be called within the local transaction which persists the
   workflow aggregate, while that transaction still runs. It MUST enlist the outbox entry in exactly
@@ -2937,19 +2991,40 @@ sequenceDiagram
   end
 ```
 
-Every rule of that list has a test. Scheduling inside the transaction and dispatching after the
-commit: `OutboxDispatchTest#entryWrittenInSameTransactionAndPhaseTwoDispatchedAfterCommit` and
-`#rollbackLeavesNoEntryAndNoPhaseTwo`. The idempotency key:
-`OutboxDispatchTest#duplicateScheduleAgainstAPendingEntryIsNoOp` next to
-`RepeatedOperationTest#aSecondStartAfterTheDispatchIsPlanned`. The key released with the dispatch:
-`GruelboxDeduplicationWindowTest#aDispatchedEntryIsReleased`. Recovery after a restart:
-`OutboxRecoveryTest`. The redispatch probe:
-`OutboxRedispatchMitigationTest#retriedStartEntryDoesNotStartASecondWorkflow`, and the start row
-read before it: `AnOperationReadsTheStartRowTest#aRetriedStartWithARowStartsNothing`. The
-discarded schedule: `DiscardedScheduleTest`. The activation carried by a correlation's key:
-`ActivationIdentityTest` together with
-`PhaseOperationContractTest#noOtherKeyCarriesAnActivation`. That a missing outbox ends the boot:
-`OutboxStartupValidationTest`.
+The rules which the list below does not name have tests of their own. The discarded schedule:
+`DiscardedScheduleTest`. The activation carried by a correlation's key: `ActivationIdentityTest`
+together with `PhaseOperationContractTest#noOtherKeyCarriesAnActivation`. That a missing outbox ends
+the boot: `OutboxStartupValidationTest`.
+
+#### What an outbox store promises, and the test which holds it
+
+The stores which VanillaBP writes itself keep eleven promises. A store which you write yourself
+should keep them too, and its README should say which ones it keeps. The tests below run the JDBC
+store on Spring Boot, unless the line says otherwise. Many of them have a twin on Quarkus and one
+for the MongoDB stores.
+
+1. **The entry is written in the transaction of the caller.** It exists only if that transaction commits. A report which fails behind a handler takes what the handler wrote with it.<br>
+   Held by [`OutboxDispatchTest#entryWrittenInSameTransactionAndPhaseTwoDispatchedAfterCommit`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/OutboxDispatchTest.java), [`OutboxDispatchTest#rollbackLeavesNoEntryAndNoPhaseTwo`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/OutboxDispatchTest.java); [`AHandlersWriteRidesTheDispatchTest#aFailedReportRollsTheHandlersWriteBack`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/AHandlersWriteRidesTheDispatchTest.java).
+2. **The entry is dispatched after the commit, and a failed dispatch is repeated.** A payload travels with its call and comes back byte for byte.<br>
+   Held by [`OutboxDispatchTest#failingDispatchIsRetried`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/OutboxDispatchTest.java); [`ARejectedDispatchIsPlannedAgainTest#aRejectedCallIsDispatchedOnceAndTheEntryIsDone`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/ARejectedDispatchIsPlannedAgainTest.java); [`PhaseTwoPayloadTest#aDispatchedCallCarriesWhatTheStoreRead`](runtime/src/test/java/io/vanillabp/migration/test/processservice/PhaseTwoPayloadTest.java); [`JdbcPhaseTwoPayloadStoreTest#aPayloadComesBackUnchanged`](runtime/src/test/java/io/vanillabp/migration/test/outbox/JdbcPhaseTwoPayloadStoreTest.java).
+3. **A key deduplicates only what still waits.** The same key after the dispatch, or after the entry was blocked, is a new operation.<br>
+   Held by [`OutboxDispatchTest#duplicateScheduleAgainstAPendingEntryIsNoOp`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/OutboxDispatchTest.java), [`OutboxDispatchTest#aRepetitionAfterTheDispatchIsPlanned`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/OutboxDispatchTest.java); [`PermanentPhaseTwoFailureTest#aBlockedEntryReleasesItsDeduplicationKey`](../quarkus-integration/integration-tests/outbox-integration-tests/src/test/java/io/vanillabp/integration/it/PermanentPhaseTwoFailureTest.java) (on Quarkus. No test on Spring Boot holds this yet).
+4. **A start which was attempted before is not sent twice where the workflow exists.** It reads the start row first, and asks the adapter only where there is none.<br>
+   Held by [`OutboxRedispatchMitigationTest#retriedStartEntryDoesNotStartASecondWorkflow`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/OutboxRedispatchMitigationTest.java); [`AnOperationReadsTheStartRowTest#aRetriedStartWithARowStartsNothing`](runtime/src/test/java/io/vanillabp/migration/test/processservice/AnOperationReadsTheStartRowTest.java).
+5. **A store with nothing due sends no statement.** A blocked entry does not wake it.<br>
+   Held by [`OutboxSleepsWhileNothingIsDueTest#aQuietStoreIsAskedNothing`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/OutboxSleepsWhileNothingIsDueTest.java), [`OutboxSleepsWhileNothingIsDueTest#aBlockedEntryIsNotSomethingToWakeUpFor`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/OutboxSleepsWhileNothingIsDueTest.java).
+6. **The store publishes its meters.** The waiting entries, the dispatches and how long they waited, the blocked entries, and the age of the oldest waiting entry.<br>
+   Held by [`OutboxMetricsTest#outboxReportsItsBacklogAndItsDispatches`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/OutboxMetricsTest.java), [`OutboxMetricsTest#theStoreSaysHowOldItsOldestWaitingEntryIs`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/OutboxMetricsTest.java); [`PermanentPhaseTwoFailureTest#permanentFailureBlocksTheEntryImmediately`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/PermanentPhaseTwoFailureTest.java).
+7. **Waiting for a BPMS uses time, not attempts.** That holds for a BPMS which does not report the workflow yet and for one which is busy. A wait which runs out blocks the entry.<br>
+   Held by [`WaitingForAReadModelUsesNoAttemptsTest#answersOfALaggingReadModelUseNoAttempts`](runtime/src/test/java/io/vanillabp/migration/test/outbox/WaitingForAReadModelUsesNoAttemptsTest.java), [`WaitingForAReadModelUsesNoAttemptsTest#anEntryWhichWaitedTooLongIsBlocked`](runtime/src/test/java/io/vanillabp/migration/test/outbox/WaitingForAReadModelUsesNoAttemptsTest.java); [`ABusyBpmsCostsNoAttemptTest#aBusyBpmsUsesNoAttempt`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/ABusyBpmsCostsNoAttemptTest.java); [`WorkflowVisibilityDelayTest#correlationIsPlannedAndDispatchedWhenTheWorkflowShowsUp`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/WorkflowVisibilityDelayTest.java).
+8. **An entry left behind is dispatched after the next start.** Nothing goes out before VanillaBP deployed its models and started to process workflows.<br>
+   Held by [`OutboxRecoveryTest#leftOverEntryIsDispatchedAfterRestart`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/OutboxRecoveryTest.java); [`OutboxRecoveryOrderingTest#recoveredEntryDispatchedAfterProcessingStarted`](../quarkus-integration/integration-tests/deployment-integration-tests/src/test/java/io/vanillabp/integration/it/OutboxRecoveryOrderingTest.java) (on Quarkus. No test on Spring Boot holds this yet).
+9. **A failure which repeating cannot fix is blocked after one attempt.** The ERROR names the entry and the page which says how to open it again or delete it.<br>
+   Held by [`PermanentPhaseTwoFailureTest#permanentFailureBlocksTheEntryImmediately`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/PermanentPhaseTwoFailureTest.java), [`PermanentPhaseTwoFailureTest#repeatableFailureIsRetried`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/PermanentPhaseTwoFailureTest.java).
+10. **The operations of one workflow reach the BPMS in the order they were planned.**<br>
+    Held by [`EntriesOfOneAggregateKeepTheirOrderTest#operationsOfOneWorkflowArriveInOrder`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/EntriesOfOneAggregateKeepTheirOrderTest.java).
+11. **A younger call which says so takes the place of the entry still waiting.** An entry which a dispatch has already taken is not replaced.<br>
+    Held by [`AYoungerCallReplacesTheWaitingOneTest#theYoungerReportReplacesTheWaitingOne`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/AYoungerCallReplacesTheWaitingOneTest.java), [`AYoungerCallReplacesTheWaitingOneTest#anEntryADispatchHasTakenIsNotReplaced`](../spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/AYoungerCallReplacesTheWaitingOneTest.java).
 
 The platform integrations provide default implementations. They are configured via
 `vanillabp.outbox.*`. Keys, defaults and documentation are modeled ONCE, in the core class

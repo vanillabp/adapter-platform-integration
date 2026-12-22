@@ -12,6 +12,29 @@
   <packaging>pom</packaging>
   <name>Test coverage report - Spring Boot</name>
 
+  <properties>
+    <!-- Here, next to the BOM import below which reads it. Keep in sync with the property of
+         the same name in spring-boot-integration/pom.xml and
+         bpms-double/spring-boot/pom.xml. -->
+    <spring-boot.version>4.2.1</spring-boot.version>
+  </properties>
+
+  <!-- The report resolves the classes of the modules it aggregates like any dependency. Without
+       the BOM of the platform, Maven picks the version of a library which the nearest POM in the
+       tree names, and that can be another version than the tests ran with. With the BOM, the
+       report sees the same versions as the tests of this platform. -->
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
     <dependency>
       <groupId>io.vanillabp.adapter</groupId>

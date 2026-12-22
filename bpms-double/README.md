@@ -12,14 +12,22 @@ written for outside users. An outside user gets exactly what the platform's own 
 against on every build. That is the reason why it is published at all (see decision 33 in the
 repository's DECISIONS.md).
 
-- [What it is for](#what-it-is-for)
-- [Adding it to a Spring Boot application](#adding-it-to-a-spring-boot-application)
-- [Adding it to a Quarkus application](#adding-it-to-a-quarkus-application)
-- [Configuring it](#configuring-it)
-- [Steering it: the hooks](#steering-it-the-hooks)
-- [Playing the BPMS: calling in](#playing-the-bpms-calling-in)
-- [What this artifact promises](#what-this-artifact-promises)
-- [What it does not promise](#what-it-does-not-promise)
+1. [What it is for](#what-it-is-for)<br>
+   A test of something next to VanillaBP needs an application which starts without an engine.
+2. [Adding it to a Spring Boot application](#adding-it-to-a-spring-boot-application)<br>
+   One dependency in test scope.
+3. [Adding it to a Quarkus application](#adding-it-to-a-quarkus-application)<br>
+   Two dependencies in test scope, in the module which runs the tests.
+4. [Configuring it](#configuring-it)<br>
+   The double is an adapter of the type `dummy`, configured like any other adapter.
+5. [Steering it: the hooks](#steering-it-the-hooks)<br>
+   Beans of your test give every answer the double gives.
+6. [Playing the BPMS: calling in](#playing-the-bpms-calling-in)<br>
+   Three methods let your test act as the BPMS.
+7. [What this artifact promises](#what-this-artifact-promises)<br>
+   What a test may rely on, because the artifact is published.
+8. [What it does not promise](#what-it-does-not-promise)<br>
+   Why nothing stops it in production, and why you should not ship it.
 
 ## What it is for
 

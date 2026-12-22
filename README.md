@@ -18,6 +18,19 @@ code with annotations, and VanillaBP does the rest. To bring it to life, we inte
 [supported platform](#documentation-and-supported-platforms). The aim is a good experience for the
 developer, in the way each platform usually works.
 
+1. [Documentation and supported platforms](#documentation-and-supported-platforms)<br>
+   The platforms VanillaBP supports, their coverage, and the versions this release is tested against.
+2. [Learn when a version of the platform changes](#learn-when-a-version-of-the-platform-changes)<br>
+   For maintainers of an adapter: how to hear about a new release and the versions it promises.
+3. [Contribution](#contribution)<br>
+   Where to start, the modules, the rules worth knowing, and how to build.
+4. [Decision log](#decision-log)<br>
+   The decisions the code relies on, and how the code cites them.
+5. [Noteworthy & Contributors](#noteworthy--contributors)<br>
+   Who built VanillaBP, and why.
+6. [License](#license)<br>
+   The license, Apache 2.0.
+
 ## Documentation and supported platforms
 
 These platforms are supported today:
@@ -40,7 +53,7 @@ says what the run measures and how to run it yourself.
 If you want to use VanillaBP, read the [wiki](https://github.com/vanillabp/adapter-platform-integration/wiki).
 It explains the concepts, and it has the details for each platform.
 
-This release is built and tested against Spring Boot **4.1.0**, Quarkus **3.37.1** and Java **21**.
+This release is built and tested against Spring Boot **4.2.1**, Quarkus **3.40.2** and Java **21**. Applications on Spring Boot 4.1 run with it as well.
 A newer patch or minor version of either platform should work, but we do not test it here. A new
 major version needs an upgrade of VanillaBP itself, and `UPGRADE.md` names the minimum an
 application needs. There are no release lines per platform version. The

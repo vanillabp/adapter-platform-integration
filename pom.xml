@@ -91,8 +91,8 @@
     <!-- A platform version stands in the POM which imports that platform's BOM, next to
          the import which reads it, and not here. This POM imports neither BOM. Quarkus is
          in quarkus-integration/pom.xml and bpms-double/quarkus/pom.xml, Spring Boot in
-         spring-boot-integration/pom.xml and bpms-double/spring-boot/pom.xml. Keep the two
-         of one platform in sync. -->
+         spring-boot-integration/pom.xml, bpms-double/spring-boot/pom.xml and
+         test-coverage-report/spring-boot/pom.xml. Keep those of one platform in sync. -->
     <!-- Both platform BOMs manage Lombok, and this version beats them on purpose. The
          compiler reads Lombok from the annotation processor path below, which needs a
          version of its own, and the jar on the compile path has to be the same one. -->

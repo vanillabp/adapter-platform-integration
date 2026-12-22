@@ -18,6 +18,23 @@ which pretends to be a BPMS, and the tests of this module run against it. If you
 adapter, read [ADAPTER-AUTHORS.md](../migration-adapter/ADAPTER-AUTHORS.md). For adapter extensions
 which are ready to use, see [https://www.vanillabp.io](https://www.vanillabp.io).
 
+1. [Modules](#modules)<br>
+   The runtime and the deployment module of the extension, and what each one holds.
+2. [Implementation concepts](#implementation-concepts)<br>
+   What the extension does at build time, and how it hands that to the runtime.
+3. [What a message of this module names](#what-a-message-of-this-module-names)<br>
+   What the messages of this module tell you, for example where to get a missing BPMS adapter.
+4. [Hints](#hints)<br>
+   Which tests a build runs, and logging and ports during tests.
+5. [The store of processed task deliveries](#the-store-of-processed-task-deliveries)<br>
+   The two implementations of the task delivery log, and which one the build registers.
+6. [What is published where](#what-is-published-where)<br>
+   Metrics and health, and when the build registers them.
+7. [Noteworthy & Contributors](#noteworthy--contributors)<br>
+   Who built VanillaBP, and why.
+8. [License](#license)<br>
+   The license, Apache 2.0.
+
 ## Modules
 
 To understand the documentation below, read the Quarkus guide

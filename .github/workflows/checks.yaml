@@ -51,6 +51,16 @@ jobs:
       - name: Every citation of a decision points at something which exists
         uses: vanillabp/maven-release-parent/.github/actions/check-decision-citations@main
 
+  # A long README without a table of contents makes its reader scroll to find out what it holds.
+  # The check fails a README.md with four or more level-2 headings and no table of contents at its
+  # top. Like the checks above it needs a checkout and nothing else.
+  readme-toc-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Every long README starts with a table of contents
+        uses: vanillabp/maven-release-parent/.github/actions/check-readme-toc@main
+
   # Three kinds of change can break a picture: a Markdown file, which is where a Mermaid
   # block lives; bin/render-diagrams.sh, which renders it; and this workflow, which says
   # when that happens. The names of the changed files show all three, and the script renders

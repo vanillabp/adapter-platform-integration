@@ -7,12 +7,18 @@ against a baseline. It keeps the numbers, draws a trend, and opens an issue when
 This page says what the run measures, what it does not prove, how to run it on your own machine,
 and what to look at when it turns red.
 
-- [What it measures](#what-it-measures)
-- [What it does not prove](#what-it-does-not-prove)
-- [The parts](#the-parts)
-- [Running it yourself](#running-it-yourself)
-- [When it turns red](#when-it-turns-red)
-- [What the weekly workflow needs](#what-the-weekly-workflow-needs)
+1. [What it measures](#what-it-measures)<br>
+   The fixed work of one run, and the numbers it keeps.
+2. [What it does not prove](#what-it-does-not-prove)<br>
+   The run speaks in factors, never in milliseconds.
+3. [The parts](#the-parts)<br>
+   The harness, the applications and the scripts a run is made of.
+4. [Running it yourself](#running-it-yourself)<br>
+   One script builds two commits and compares them on your machine.
+5. [When it turns red](#when-it-turns-red)<br>
+   What each reason in the issue means, and where to look.
+6. [What the weekly workflow needs](#what-the-weekly-workflow-needs)<br>
+   The secrets and settings of the weekly workflow.
 
 ## What it measures
 
