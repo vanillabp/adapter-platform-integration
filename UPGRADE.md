@@ -102,13 +102,14 @@ The sections follow the order in which you carry out an upgrade.
 | Spring Boot | 3.5           | 4.2       |
 | Quarkus     | not supported | 3.37      |
 
-Spring Boot 4.2 is the only Spring Boot line of version 2. An application below Spring Boot 4.2
-moves to it first, while it still runs on version 1, together with the last releases of version 1.
-They were built against Spring Boot 4.1. On Spring Boot 4.2, `spring-boot-support` 1.4.0 and
-`camunda8-spring-boot-adapter` 1.10.1 start the same way as on 4.1. If one of your version-1
-artifacts does not start on Spring Boot 4.2, take Spring Boot 4.1 for this first step, and go from
-there to Spring Boot 4.2 together with version 2. Either way, the changes of Spring Boot 4 and those
-of version 2 do not land in the same step. The wiki page names the last releases of version 1.
+Version 2 is built and tested against Spring Boot 4.2, and it runs on Spring Boot 4.1 as well. An
+application below Spring Boot 4.2 moves to it first, while it still runs on version 1, together with
+the last releases of version 1. They were built against Spring Boot 4.1. On Spring Boot 4.2,
+`spring-boot-support` 1.4.0 and `camunda8-spring-boot-adapter` 1.10.1 start the same way as on 4.1.
+If one of your version-1 artifacts does not start on Spring Boot 4.2, take Spring Boot 4.1 for this
+first step, and go from there to Spring Boot 4.2 together with version 2. Either way, the changes of
+Spring Boot 4 and those of version 2 do not land in the same step. The wiki page names the last
+releases of version 1.
 
 Spring Boot 4 split the single artifact `spring-boot-autoconfigure` into one module per technology.
 So a few imports in your own code move:

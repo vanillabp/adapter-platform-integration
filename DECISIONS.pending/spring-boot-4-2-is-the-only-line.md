@@ -7,6 +7,12 @@ imports the newest 4.2 release in the POMs which import the Spring Boot BOM, and
 version this repository pins by hand (in `test-utils`) is the one which that release manages. There
 is no second line for Spring Boot 4.1.
 
+Applications which still run on Spring Boot 4.1 keep working with the artifacts built on 4.2. The
+BOM of this repository manages VanillaBP artifacts only, so the Spring Boot version of the
+application decides, and the platform calls no API which Spring Boot 4.1 lacks. The maintainer would
+like it to stay so, but it is not a must: a change which needs API that only Spring Boot 4.2 has is
+weighed. If it is small and the old way still works, the old way stays until Spring Boot 4.3.
+
 The upgrade from version 1 ends on Spring Boot 4.2 as well. An application below 4.2 first moves to
 Spring Boot 4.2 while it still runs on version 1, together with the last releases of version 1.
 `spring-boot-support` 1.4.0 and `camunda8-spring-boot-adapter` 1.10.1 start on Spring Boot 4.2 the
