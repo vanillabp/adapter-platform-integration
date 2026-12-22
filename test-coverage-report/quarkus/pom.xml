@@ -2,15 +2,32 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
+  <!-- The Quarkus parent, not the report aggregator: it imports the Quarkus BOM. Without it,
+       this module resolves the libraries of the modules it reports on at other versions than
+       those modules build with. See decision 154 in the repository's DECISIONS.md. -->
   <parent>
     <groupId>io.vanillabp</groupId>
-    <artifactId>test-coverage-report</artifactId>
+    <artifactId>quarkus-integration-parent</artifactId>
     <version>2.0.2-SNAPSHOT</version>
+    <relativePath>../../quarkus-integration/pom.xml</relativePath>
   </parent>
 
   <artifactId>quarkus-coverage-report</artifactId>
   <packaging>pom</packaging>
   <name>Test coverage report - Quarkus</name>
+
+  <!-- The same as in the report aggregator, which is no longer the parent here -->
+  <properties>
+    <!-- nothing to deploy - reports are published on Github pages -->
+    <maven.deploy.skip>true</maven.deploy.skip>
+    <!-- the snapshot and the release go out through central-publishing-maven-plugin of the
+         profile 'central-portal', and that plugin does not read 'maven.deploy.skip'. This is
+         the property of release-parent which it does read -->
+    <skip.central.release>true</skip.central.release>
+    <!-- and no javadoc either: this module carries no source, it aggregates what the others
+         measured -->
+    <maven.javadoc.skip>true</maven.javadoc.skip>
+  </properties>
 
   <dependencies>
     <dependency>
