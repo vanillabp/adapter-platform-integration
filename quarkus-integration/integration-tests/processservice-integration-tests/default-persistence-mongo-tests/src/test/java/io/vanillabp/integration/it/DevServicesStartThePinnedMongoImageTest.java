@@ -4,8 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.vanillabp.integration.test.utils.ContainerImages;
+import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
  * The Quarkus Dev Services start the MongoDB of these tests, and they do not read
@@ -16,6 +18,7 @@ import io.vanillabp.integration.test.utils.ContainerImages;
  * other tests run against. That went unnoticed until Docker Hub failed to deliver exactly that
  * older image. This test fails when the Maven property and the field drift apart.
  */
+@ExtendWith(SuppressOutputExtension.class)
 class DevServicesStartThePinnedMongoImageTest {
 
   private static final String IMAGE_OF_THE_DEV_SERVICES = "quarkus.mongodb.devservices.image-name";
