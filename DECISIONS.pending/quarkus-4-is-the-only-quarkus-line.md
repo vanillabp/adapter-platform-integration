@@ -1,7 +1,9 @@
 ### Quarkus 4 is the only Quarkus line from release 2.1, and a later 2.1.x moves to its LTS
 
 Decided by the maintainer on 2026-12-23, after the assessment in the story "Assess what Quarkus 4
-means for the users of VanillaBP".
+means for the users of VanillaBP". The decision and the first paragraph of the reasons are the
+maintainer's. The second paragraph of the reasons, "What this replaces" and "What follows" come from
+the agent's assessment in that story.
 
 **What.** Release 2.1 of VanillaBP 2 is built, tested and released against Quarkus 4. The platform
 imports the newest Quarkus 4 release in the POMs which import the Quarkus BOM. A later 2.1.x release
