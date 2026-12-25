@@ -11,7 +11,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 
 /**
  * An election cache which the application provides (the SPI for a cache shared in a
- * cluster). It replaces VanillaBP's {@code @DefaultBean} in memory. It records every
+ * cluster). It replaces VanillaBP's {@code @Reserve} bean in memory. It records every
  * access, so tests can check that it is the one which is asked.
  */
 @ApplicationScoped

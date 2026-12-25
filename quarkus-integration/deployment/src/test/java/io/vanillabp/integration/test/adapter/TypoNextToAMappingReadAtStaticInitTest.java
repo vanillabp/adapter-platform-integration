@@ -50,14 +50,14 @@ public class TypoNextToAMappingReadAtStaticInitTest {
                 + message);
         Assertions.assertTrue(
             message.contains(
-                "vanillabp.workflow-modules.test-module.workflows.SampleWorkflowService.prioritised-adapters in "),
+                "vanillabp.workflow-modules.test-module.workflows.SampleWorkflowService.prioritised-adapters[0] in "),
             "expected the typo in the workflow section to be named but got:\n"
                 + message);
         // the keys which are read are not reported, although the static-init configuration
         // does not know the mapping of most of them. SmallRye writes "<key> in <source>",
-        // the same words the two assertions above look for
+        // and for a list "<key>[<index>] in <source>". So this one looks for the key alone
         Assertions.assertFalse(
-            message.contains("vanillabp.prioritized-adapters in "),
+            message.contains("vanillabp.prioritized-adapters"),
             "expected a key of the platform not to be reported but got:\n"
                 + message);
       });
