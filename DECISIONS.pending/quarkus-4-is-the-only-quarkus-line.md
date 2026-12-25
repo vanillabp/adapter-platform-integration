@@ -37,5 +37,12 @@ blueprints name Quarkus 3.37, which was out of date already. Quarkus 4 is on the
 themselves, so each of them raises its own import to 4 in a pull request of its own. A pin which
 follows a library of the Quarkus BOM moves with it, for example the versions which the shared
 modules take as the older of the two platform versions. The documents above are changed to name
-Quarkus 4 by the pull request which moves this repository, and the entry then says where it is
-referred to.
+Quarkus 4 by the pull request which moves this repository.
+
+CDI 5 brings an annotation of its own for a bean which steps back for a bean of the application:
+`@Reserve`, with a `@Priority`. Quarkus marks its `@DefaultBean` for removal. The one default bean of
+the Quarkus extension, the election cache in memory, uses `@Reserve` now. A bean of the application
+replaces it as before.
+
+Where this is referred to: `UPGRADE.md`, section "The runtime and the dependencies", and `README.md`,
+which names the versions of the build.

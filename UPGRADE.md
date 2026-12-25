@@ -100,7 +100,7 @@ The sections follow the order in which you carry out an upgrade.
 |-------------|---------------|-----------|
 | Java        | 17            | 21        |
 | Spring Boot | 3.5           | 4.2       |
-| Quarkus     | not supported | 3.37      |
+| Quarkus     | not supported | 4.0       |
 
 Version 2 is built and tested against Spring Boot 4.2, and it runs on Spring Boot 4.1 as well. An
 application below Spring Boot 4.2 moves to it first, while it still runs on version 1, together with
@@ -110,6 +110,20 @@ If one of your version-1 artifacts does not start on Spring Boot 4.2, take Sprin
 first step, and go from there to Spring Boot 4.2 together with version 2. Either way, the changes of
 Spring Boot 4 and those of version 2 do not land in the same step. The wiki page names the last
 releases of version 1.
+
+Quarkus 4 is needed from release 2.1 on. The releases before it were built on Quarkus 3.40, and there
+is no later release for Quarkus 3. An application which runs 2.0 on Quarkus 3 moves to Quarkus 4 and
+to 2.1 in one step. Nothing in the API or the keys of VanillaBP changes with it. The work comes from
+Quarkus itself, and `quarkus update` does the larger part of it. Quarkus names the rest in its
+[migration guide](https://github.com/quarkusio/quarkus/wiki/Migration-Guide-4.0). Two things are easy
+to miss:
+
+* **Read the WARN lines of the first start.** Quarkus 4 removed many keys. An old `quarkus.*` key does
+  not end the start. Quarkus writes a WARN and ignores it. The old
+  `quarkus.hibernate-orm.database.generation` is one of them: no table is created any more, and the
+  first statement fails later. The key is now `quarkus.hibernate-orm.schema-management.strategy`.
+* **`quarkus update` renames only what became old after the version you come from.** A key which an
+  earlier 3.x release had already renamed stays as it is.
 
 Spring Boot 4 split the single artifact `spring-boot-autoconfigure` into one module per technology.
 So a few imports in your own code move:

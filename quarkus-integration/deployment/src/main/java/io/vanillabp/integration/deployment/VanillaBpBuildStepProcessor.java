@@ -244,7 +244,7 @@ public class VanillaBpBuildStepProcessor {
    * Registers the default in-memory election cache. It keeps which adapter the BPMS election
    * chose for each workflow (see the core's <code>WorkflowLocator</code>). A
    * <code>WorkflowAdapterCache</code> bean of the application replaces the default, because
-   * the default is a <code>&#64;DefaultBean</code>.
+   * the default is a <code>&#64;Reserve</code> bean.
    *
    * @return The additional {@link WorkflowAdapterCacheProducer} bean
    */

@@ -26,7 +26,7 @@ import jakarta.transaction.UserTransaction;
 
 /**
  * The SPI to override the cache. A {@code WorkflowAdapterCache} bean which the application
- * provides replaces VanillaBP's {@code @DefaultBean} in memory. The election reads from
+ * provides replaces VanillaBP's {@code @Reserve} bean in memory. The election reads from
  * AND writes into the application's bean. That is how a cluster shares elections through
  * its own cache infrastructure. The lookups of this bean are counted like those of every
  * other cache.

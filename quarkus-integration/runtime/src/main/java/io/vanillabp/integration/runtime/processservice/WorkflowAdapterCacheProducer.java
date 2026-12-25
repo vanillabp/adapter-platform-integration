@@ -2,7 +2,6 @@ package io.vanillabp.integration.runtime.processservice;
 
 import org.eclipse.microprofile.config.ConfigProvider;
 
-import io.quarkus.arc.DefaultBean;
 import io.smallrye.config.SmallRyeConfig;
 import io.vanillabp.integration.adapter.migration.config.WorkflowAdapterCacheProperties;
 import io.vanillabp.integration.adapter.migration.processservice.InMemoryWorkflowAdapterCache;
@@ -10,8 +9,10 @@ import io.vanillabp.integration.adapter.migration.processservice.WorkflowAdapter
 import io.vanillabp.integration.runtime.config.QuarkusMigrationAdapterProperties;
 import io.vanillabp.integration.runtime.config.QuarkusMigrationAdapterPropertiesMapper;
 import io.vanillabp.integration.spi.WorkflowAdapterCache;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
+import jakarta.enterprise.inject.Reserve;
 import jakarta.inject.Singleton;
 
 /**
@@ -20,7 +21,7 @@ import jakarta.inject.Singleton;
  * entries which expire. <code>vanillabp.workflow-adapter-cache.*</code> sets its size. A
  * cluster shares its elections instead. It uses the implementation which VanillaBP ships
  * for Hazelcast, or a bean of its own which implements {@link WorkflowAdapterCache}. Either
- * one replaces this default ({@link DefaultBean}). Entries are hints: an outdated entry
+ * one replaces this default ({@link Reserve}). Entries are hints: an outdated entry
  * costs an extra probe, but it never makes a result wrong.
  * <p>
  * The statistics produced here belong to the application, not to a cache. The process
@@ -62,7 +63,7 @@ public class WorkflowAdapterCacheProducer {
 
   /**
    * The cache which an application gets when it says nothing. A bean of its own replaces this
-   * one ({@link DefaultBean}). This is how a cluster shares its elections. Such a cache holds
+   * one ({@link Reserve}). This is how a cluster shares its elections. Such a cache holds
    * hints. So replacing it costs probes, but it never makes a result wrong (see decision 5 in
    * the repository's DECISIONS.md).
    *
@@ -70,7 +71,8 @@ public class WorkflowAdapterCacheProducer {
    */
   @Produces
   @Singleton
-  @DefaultBean
+  @Reserve
+  @Priority(0)
   public WorkflowAdapterCache workflowAdapterCache() {
 
     return new InMemoryWorkflowAdapterCache(cacheProperties());

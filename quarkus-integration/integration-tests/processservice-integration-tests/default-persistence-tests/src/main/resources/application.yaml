@@ -4,8 +4,8 @@ quarkus:
     jdbc:
       url: jdbc:h2:mem:default-persistence;DB_CLOSE_DELAY=-1
   hibernate-orm:
-    database:
-      generation: drop-and-create
+    schema-management:
+      strategy: drop-and-create
 vanillabp:
   adapters:
     demo1:

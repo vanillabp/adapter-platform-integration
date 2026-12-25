@@ -53,7 +53,7 @@ says what the run measures and how to run it yourself.
 If you want to use VanillaBP, read the [wiki](https://github.com/vanillabp/adapter-platform-integration/wiki).
 It explains the concepts, and it has the details for each platform.
 
-This release is built and tested against Spring Boot **4.2.1**, Quarkus **3.40.2** and Java **21**. Applications on Spring Boot 4.1 run with it as well.
+This release is built and tested against Spring Boot **4.2.1**, Quarkus **4.0.2.1** and Java **21**. Applications on Spring Boot 4.1 run with it as well.
 A newer patch or minor version of either platform should work, but we do not test it here. A new
 major version needs an upgrade of VanillaBP itself, and `UPGRADE.md` names the minimum an
 application needs. There are no release lines per platform version. The
