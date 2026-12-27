@@ -74,6 +74,13 @@ public class AnEntryWaitingForItsLaneTest {
   private static final Duration A_LEASE_LONG_ENOUGH_TO_WATCH = Duration.ofMillis(1500);
 
   /**
+   * The lease of the test with two nodes. A node which gets no turn for a whole lease loses its
+   * entries, and that is right. So the lease must be longer than a machine under load keeps a
+   * thread waiting.
+   */
+  private static final Duration A_LEASE_A_BUSY_MACHINE_CAN_RENEW = Duration.ofSeconds(3);
+
+  /**
    * How long a test waits for something it expects to happen. It guards against a machine
    * which leaves the JVM without a turn. It does not measure speed.
    */
@@ -538,9 +545,9 @@ public class AnEntryWaitingForItsLaneTest {
     final var table = "OUTBOX_WAITING_ENTRY_IS_LEFT_ALONE";
     final var connections = databaseNamed("a-waiting-entry-is-left-alone");
     final var holdingNode = dispatcherOf(
-        connections, oneLaneLeasingFor(LEASE), aRouterWhoseAdapterHoldsTheLane(), table);
+        connections, oneLaneLeasingFor(A_LEASE_A_BUSY_MACHINE_CAN_RENEW), aRouterWhoseAdapterHoldsTheLane(), table);
     final var secondNode = dispatcherOf(
-        connections, oneLaneLeasingFor(LEASE), aRouterOfASecondNode(), table);
+        connections, oneLaneLeasingFor(A_LEASE_A_BUSY_MACHINE_CAN_RENEW), aRouterOfASecondNode(), table);
     holdingNode.prepareSchema();
     final var entries = entriesOfOneAggregate(connections, table, 3);
     final var waiting = entries.get(2);
@@ -550,17 +557,22 @@ public class AnEntryWaitingForItsLaneTest {
       assertTrue(
           theFirstCallStarted.await(UNTIL_IT_HAPPENED.toSeconds(), TimeUnit.SECONDS),
           "the first entry was never dispatched");
-      // an entry of the second node itself. It says when that node has polled. Without it,
-      // the test would have to guess how long to wait before it asserts "nothing taken"
-      final var ofTheSecondNode = anEntryDueNow(connections, table, ANOTHER_AGGREGATE, Instant.now());
+      waitUntil(
+          "the entry waiting for the lane was never claimed",
+          () -> entryOf(connections, table, waiting).leasedBy() != null);
+      final var endOfTheFirstLease = entryOf(connections, table, waiting).leasedUntil();
       secondNode.start();
+      // from this moment on the entry is free for every node, unless the first one renewed it
+      while (!Instant.now().isAfter(endOfTheFirstLease)) {
+        Thread.sleep(50);
+      }
+      // an entry of the second node itself, written only now. Once it is done, that node has
+      // polled after the first lease ended, and a poll takes the oldest entries first
+      final var ofTheSecondNode = anEntryDueNow(connections, table, ANOTHER_AGGREGATE, Instant.now());
       waitUntil(
           "the second node never dispatched anything, so it never polled",
           () -> JdbcPhaseTwoOutboxDispatcher.STATUS_DONE
               .equals(entryOf(connections, table, ofTheSecondNode).status()));
-      // by now the entries of the first node waited for its lane through several leases. So
-      // a poll which takes them is a poll which reads a lease nobody renewed
-      Thread.sleep(3 * LEASE.toMillis());
 
       assertEquals(
           1,
