@@ -176,6 +176,10 @@ These are the top-level modules, by directory name:
    `PublishedPom` checks the flattened POM of one module: the exact version of a dependency, no
    parent, the addresses of the repository, and nothing about where the artifact is deployed. A
    module's own test calls it. The javadoc of both classes says which one to use when.<br>
+   `SharedVersions` checks the versions which a repository pins for modules of both platforms. Each
+   one has to be the older of the two versions which Spring Boot and Quarkus manage. The repository
+   names the parent POM of each platform and the POMs which hold such pins. A pin which is another
+   version on purpose says so in a comment next to it.<br>
    `PhaseTwoOutboxReader` is where a test asks what the phase-two outbox holds. It reads the
    entries, their state, their attempts and what each call belongs to. It reads the payloads next to
    them. It also writes the few things a test has to write: an entry which is due now, an entry which
