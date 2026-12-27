@@ -53,6 +53,26 @@ public class PublishedPomTest {
       </project>
       """;
 
+  /** A BOM whose parent lies in another repository, so it writes its addresses itself. */
+  private static final String A_BOM_PUBLISHED_AS_IT_IS_WRITTEN = """
+      <project>
+        <parent>
+          <groupId>io.example</groupId>
+          <artifactId>release-parent</artifactId>
+          <version>2.0.0</version>
+        </parent>
+        <groupId>io.example</groupId>
+        <artifactId>some-bom</artifactId>
+        <version>1.2.0</version>
+        <url>https://github.com/someone/some-adapter</url>
+        <scm>
+          <connection>scm:git:https://github.com/someone/some-adapter.git</connection>
+          <developerConnection>scm:git:https://github.com/someone/some-adapter.git</developerConnection>
+          <url>https://github.com/someone/some-adapter/tree/main</url>
+        </scm>
+      </project>
+      """;
+
   @Test
   @DisplayName("A POM which keeps every promise passes all assertions")
   public void aPomWhichKeepsEveryPromisePasses(
@@ -339,6 +359,77 @@ public class PublishedPomTest {
   }
 
   @Test
+  @DisplayName("A module which publishes its source POM passes with its own addresses, next to a parent")
+  public void aSourcePomWithItsOwnAddressesPasses(
+      @TempDir final Path module) throws IOException {
+
+    writeSourcePom(module, A_BOM_PUBLISHED_AS_IT_IS_WRITTEN);
+
+    assertDoesNotThrow(() -> PublishedPom
+        .ofTheSourcePomAt(module)
+        .pointsAt(REPOSITORY));
+
+  }
+
+  @Test
+  @DisplayName("A source POM which dropped its url is reported, because it would inherit one")
+  public void aSourcePomWithoutAUrlIsReported(
+      @TempDir final Path module) throws IOException {
+
+    writeSourcePom(module, A_BOM_PUBLISHED_AS_IT_IS_WRITTEN
+        .replace("<url>https://github.com/someone/some-adapter</url>", ""));
+
+    final var message = assertThrows(AssertionError.class,
+        () -> PublishedPom
+            .ofTheSourcePomAt(module)
+            .pointsAt(REPOSITORY))
+        .getMessage();
+
+    assertTrue(
+        message.contains("<url> is absent") && !message.contains("<scm/"),
+        () -> "The failure does not name the missing url alone: "
+            + message);
+
+  }
+
+  @Test
+  @DisplayName("A source POM which dropped its scm is reported for all three addresses in it")
+  public void aSourcePomWithoutAnScmIsReported(
+      @TempDir final Path module) throws IOException {
+
+    writeSourcePom(module, A_BOM_PUBLISHED_AS_IT_IS_WRITTEN
+        .replaceAll("(?s)<scm>.*</scm>", ""));
+
+    final var message = assertThrows(AssertionError.class,
+        () -> PublishedPom
+            .ofTheSourcePomAt(module)
+            .pointsAt(REPOSITORY))
+        .getMessage();
+
+    assertTrue(
+        !message.contains("<url> is") && message.contains("<scm/connection> is absent") && message
+            .contains("<scm/developerConnection> is absent") && message.contains("<scm/url> is absent"),
+        () -> "The failure does not name the three missing scm addresses alone: "
+            + message);
+
+  }
+
+  @Test
+  @DisplayName("A missing source POM is reported without a word about the flatten plugin")
+  public void aMissingSourcePomIsReported(
+      @TempDir final Path module) {
+
+    final var message = assertThrows(AssertionError.class,
+        () -> PublishedPom.ofTheSourcePomAt(module)).getMessage();
+
+    assertTrue(
+        message.contains("There is no POM at") && !message.contains("flatten"),
+        () -> "The failure sends the reader to the wrong place: "
+            + message);
+
+  }
+
+  @Test
   @DisplayName("A distributionManagement is reported with the way to remove it")
   public void aDistributionManagementIsReported(
       @TempDir final Path module) throws IOException {
@@ -361,6 +452,14 @@ public class PublishedPomTest {
             .contains("<distributionManagement>remove</distributionManagement>"),
         () -> "The failure does not say how to remove it from the published POM: "
             + failure.getMessage());
+
+  }
+
+  private static void writeSourcePom(
+      final Path module,
+      final String content) throws IOException {
+
+    Files.writeString(module.resolve(PublishedPoms.THE_SOURCE_POM), content);
 
   }
 
