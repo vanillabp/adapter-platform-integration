@@ -411,7 +411,7 @@ public final class PublishedPoms {
     for (final var module : sourcePoms) {
       final var bomsOfTheChain = new ArrayList<String>();
       final var platforms = new HashSet<String>();
-      for (final var pom : chainOfParents(module)) {
+      for (final var pom : chainOfParents(repositoryRoot, module)) {
         for (final var bom : platformBomsOf(projectOf(pom))) {
           platforms.add(bom.platform());
           bomsOfTheChain
@@ -492,14 +492,15 @@ public final class PublishedPoms {
    * The given POM followed by each of its parents which lies in the repository, nearest
    * first.
    */
-  private List<Path> chainOfParents(
+  static List<Path> chainOfParents(
+      final Path repositoryRoot,
       final Path module) {
 
     final var chain = new ArrayList<Path>();
     var pom = module;
     while ((pom != null) && !chain.contains(pom)) {
       chain.add(pom);
-      pom = parentInTheRepository(pom);
+      pom = parentInTheRepository(repositoryRoot, pom);
     }
     return chain;
 
@@ -509,7 +510,8 @@ public final class PublishedPoms {
    * The POM of the parent which the given POM names, where Maven would find it in the
    * repository, or {@code null}.
    */
-  private Path parentInTheRepository(
+  private static Path parentInTheRepository(
+      final Path repositoryRoot,
       final Path pom) {
 
     final var parent = childOf(projectOf(pom), "parent");
@@ -623,7 +625,7 @@ public final class PublishedPoms {
    * The highest directory above the module running the test which still holds a
    * {@code pom.xml}.
    */
-  private static Path repositoryRootOfTheRunningTest() {
+  static Path repositoryRootOfTheRunningTest() {
 
     var root = Path
         .of(System.getProperty("user.dir"))
@@ -675,7 +677,7 @@ public final class PublishedPoms {
   }
 
   /** The {@code project} element of a POM. */
-  private static Element projectOf(
+  static Element projectOf(
       final Path pom) {
 
     try {
@@ -696,7 +698,7 @@ public final class PublishedPoms {
    * and nothing else. Passing the {@code project} gives what the module declares. A
    * plugin's own dependencies stay out, because they are below the plugin.
    */
-  private static List<Element> dependenciesOf(
+  static List<Element> dependenciesOf(
       final Element holder) {
 
     return childrenOf(childOf(holder, "dependencies"), "dependency");
@@ -704,7 +706,7 @@ public final class PublishedPoms {
   }
 
   /** A dependency named the way a failure message can act on. */
-  private static String coordinateOf(
+  static String coordinateOf(
       final Element dependency) {
 
     return "%s:%s".formatted(
@@ -717,7 +719,7 @@ public final class PublishedPoms {
    * The direct child elements of the given name, or nothing where the parent is absent.
    * Direct, because a POM repeats names.
    */
-  private static List<Element> childrenOf(
+  static List<Element> childrenOf(
       final Element parent,
       final String tagName) {
 
@@ -737,7 +739,7 @@ public final class PublishedPoms {
   }
 
   /** The first direct child element of that name, or {@code null} where there is none. */
-  private static Element childOf(
+  static Element childOf(
       final Element parent,
       final String tagName) {
 
@@ -749,7 +751,7 @@ public final class PublishedPoms {
   }
 
   /** The text of a direct child element, or {@code null} where there is none. */
-  private static String textOfChild(
+  static String textOfChild(
       final Element parent,
       final String tagName) {
 

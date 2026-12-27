@@ -21,8 +21,10 @@ import org.w3c.dom.Element;
  * and it walks all modules at once. A repository may call both.
  * <p>
  * This class reads the file the flatten plugin writes, {@link PublishedPoms#THE_FLATTENED_POM}.
- * A repository which publishes its source POMs as they are has nothing for it to read. Its
- * POMs have a parent on purpose, and they carry the build's properties unresolved.
+ * A module without that plugin publishes its {@code pom.xml} as it is written, a BOM for
+ * example. {@link #ofTheSourcePomAt(Path)} reads that file. Such a POM may have a parent on
+ * purpose and may use the build's properties, so only {@link #pointsAt(String)} and
+ * {@link #saysNothingAboutWhereWeDeploy()} make sense for it.
  * <p>
  * <strong>Why the published POM is checked</strong>
  * <p>
@@ -128,6 +130,43 @@ public final class PublishedPom {
               + "skipped that phase, and it says nothing about the POM which would be published.")
               .formatted(file));
     }
+    return read(file);
+
+  }
+
+  /**
+   * Reads the POM of a module which publishes its {@code pom.xml} as it is written, because
+   * it does not run the flatten plugin.
+   * <p>
+   * What the module inherits from its parent is not in that file, and this does not add it.
+   * An address the module does not write itself counts as absent. That is right for a module
+   * whose parent lies in another repository: Maven would give it the address of that
+   * repository, with the name of the module appended.
+   *
+   * @param moduleDirectory The directory of the module, where its {@code pom.xml} lies
+   * @return The published POM, ready to be asked what it promises
+   * @throws AssertionError If there is no {@code pom.xml}, or if it cannot be read
+   */
+  public static PublishedPom ofTheSourcePomAt(
+      final Path moduleDirectory) {
+
+    final var file = moduleDirectory
+        .resolve(PublishedPoms.THE_SOURCE_POM)
+        .toAbsolutePath()
+        .normalize();
+    if (!Files.isRegularFile(file)) {
+      throw new AssertionError(
+          ("There is no POM at '%s'. Name the directory of the module which publishes its pom.xml "
+              + "as it is written. If the module was moved, change the directory in this test.")
+              .formatted(file));
+    }
+    return read(file);
+
+  }
+
+  private static PublishedPom read(
+      final Path file) {
+
     try {
       final var factory = DocumentBuilderFactory.newInstance();
       factory.setNamespaceAware(false);

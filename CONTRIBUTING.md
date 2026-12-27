@@ -210,6 +210,18 @@ declare it themselves. They compiled against the copy which another module passe
 reads the POMs of this repository, which are the files we publish. It fails when a build tool is
 declared in a way which hands it to an application.
 
+## A shared module takes the older of two versions
+
+A module which both platforms use inherits neither platform BOM. Its versions stand in
+[`shared-parent/pom.xml`](./shared-parent/pom.xml), and each one is the older of the two versions
+which Spring Boot and Quarkus manage. When an update of Spring Boot or Quarkus moves such a version,
+[`SharedVersionsTest`](./test-coverage-report/coverage-gate/src/test/java/io/vanillabp/coverage/SharedVersionsTest.java)
+fails and names the version to write. Change it in the same pull request.
+
+Some pins are another version on purpose. Say so at the pin, in a comment inside its `<dependency>`
+element which starts with `shared-version-exception:` and goes on with the reason. The test accepts
+the pin then. It fails again when the exception is no longer needed.
+
 ## A module declares what it uses
 
 A module declares every library its code uses, with the scope the code really needs. It does not

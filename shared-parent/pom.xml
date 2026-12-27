@@ -24,6 +24,8 @@
        A version which only one BOM manages is taken from that BOM. Checked against Spring
        Boot 4.2.1 and Quarkus 4.0.2.1. Raise a version here when the older of the two BOMs
        raises it, and only then. Renovate leaves this file alone for that reason.
+       SharedVersionsTest in test-coverage-report/coverage-gate fails when a version here is
+       not the older of the two.
        See decision 154 in the repository's DECISIONS.md. -->
 
   <properties>
@@ -91,7 +93,8 @@
         <version>5.13.0</version>
       </dependency>
       <dependency>
-        <!-- see the property above -->
+        <!-- shared-version-exception: what is generated and what is checked have to agree. See
+             the property above -->
         <groupId>org.liquibase</groupId>
         <artifactId>liquibase-core</artifactId>
         <version>${liquibase.version}</version>

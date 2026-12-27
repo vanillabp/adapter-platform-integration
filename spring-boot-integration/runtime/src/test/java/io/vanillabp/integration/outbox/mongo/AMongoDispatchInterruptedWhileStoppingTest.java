@@ -150,7 +150,8 @@ public class AMongoDispatchInterruptedWhileStoppingTest {
         .spy(new MongoTemplate(new SimpleMongoClientDatabaseFactory(mongoClient, DATABASE)));
     Mockito
         .doAnswer(write -> {
-          if (theDispatchFailed.get() && theWriteAlreadyFailed.compareAndSet(false, true)) {
+          if (theDispatchFailed.get() && !isARenewal(write.getArgument(1)) && theWriteAlreadyFailed.compareAndSet(false,
+              true)) {
             throw new InterruptedWhileWriting();
           }
           return write.callRealMethod();
@@ -167,6 +168,23 @@ public class AMongoDispatchInterruptedWhileStoppingTest {
         .setDefaultUncaughtExceptionHandler((
             thread,
             failure) -> outOfALaneThread.add(failure));
+
+  }
+
+  /**
+   * Whether a write moves the lease of an entry along instead of saying how its dispatch ended.
+   * Both go through the same method of the template. A renewal which was already running when
+   * the dispatch failed would otherwise take the one failure of this test. The store then writes
+   * down the result without a problem, and the line this test waits for never comes. That
+   * happened on a machine under load, where a dispatch lasts longer than a third of the lease.
+   */
+  private static boolean isARenewal(
+      final Update update) {
+
+    return update
+        .getUpdateObject()
+        .get("$set", new Document())
+        .containsKey("leasedUntil");
 
   }
 
