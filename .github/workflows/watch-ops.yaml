@@ -1,0 +1,60 @@
+# Watches vanillabp/ops from outside. That repository starts the nightly builds, the workers and the
+# daily overview, and it also watches its own workflows. But if its clock stops, all of that
+# stops with it, and nobody is told. So this workflow looks from here, because this repository has
+# frequent commits: GitHub disables a schedule after 60 days without activity in a repository.
+# See task K in https://github.com/vanillabp/ops/blob/main/OPERATIONS.md
+name: Watch vanillabp/ops
+
+on:
+  # A schedule of its own on purpose. Every other periodic workflow is started by vanillabp/ops.
+  schedule:
+    - cron: "23 5,15 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: watch-ops
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open an issue if vanillabp/ops stands still, close it when it works again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "vanillabp/ops stands still"
+        run: |
+          set -euo pipefail
+          # The clock of vanillabp/ops starts this workflow every 15 minutes, day and night, so its
+          # newest run tells when the clock was last alive. If GitHub gives no answer, this step
+          # fails instead of reporting something it does not know.
+          last=$(gh api "repos/vanillabp/ops/actions/workflows/rerun-infra-failures.yaml/runs?per_page=1" \
+            --jq '.workflow_runs[0].created_at // "never"')
+          off=$(gh api "repos/vanillabp/ops/actions/workflows?per_page=100" \
+            --jq '.workflows[] | select(.state != "active") | "- The workflow \"\(.name)\" is off (`\(.state)`)."')
+          findings=$off
+          if [ "$last" = never ] || [ "$(date -u -d "$last" +%s)" -lt "$(date -u -d '-6 hours' +%s)" ]; then
+            findings+="${findings:+$'\n'}- The ticker started nothing for more than six hours. The last start was: $last."
+          fi
+          echo "${findings:-vanillabp/ops works. Last start by the ticker: $last}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          issue=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --label ops-hold --limit 100 --json number,title \
+            --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
+          if [ -z "$findings" ]; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" -R "$GITHUB_REPOSITORY" --comment "vanillabp/ops works again."
+            fi
+          elif [ -z "$issue" ]; then
+            # the label keeps the workers of vanillabp/ops away: a maintainer has to look
+            gh label create ops-hold -R "$GITHUB_REPOSITORY" --color FBCA04 \
+              --description "Kept away from the workers of vanillabp/ops" 2>/dev/null || true
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$TITLE" --label ops-hold --body "$findings
+
+          Without vanillabp/ops no nightly build, no worker and no daily overview starts.
+
+          What to do: start the workflow [Ticker](https://github.com/vanillabp/ops/actions/workflows/ticker.yaml) by hand, and enable each workflow which is off on its page. This issue closes itself once all is well."
+          fi
