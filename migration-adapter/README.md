@@ -2384,6 +2384,18 @@ decision 145 in the repository's DECISIONS.md. `ABusyBpmsUsesNoAttemptsTest` hol
 store tests of both platforms hold theirs, and `ABusyBpmsCostsNoAttemptTest` holds the effect on an
 entry on both platforms.
 
+**A start the core refuses is blocked at once.** On an embedded engine a called process may start
+inside the dispatch of an operation. If the core refuses that start, the refusal ends the operation.
+Repeating it gives the same answer until somebody changes the model or the application. So the core
+throws a `RefusedStart`, looks for it among the causes of a failed dispatch, and blocks the entry after
+one attempt. It does not ask the adapter, because no adapter knows the refusals of the core. Four
+refusals carry the mark: no method builds the aggregate, a called process arrives without an id, the
+BPMS holds an id which no aggregate has, and nobody serves the process. A
+`@WorkflowStartedByBpms` method which throws or returns nothing does not carry it, because it may work
+on the next attempt. The entry keeps the reason, and the wiki page
+[Blocked outbox entries](https://github.com/vanillabp/adapter-platform-integration/wiki/Blocked-outbox-entries)
+says how to open it again. `PermanentPhaseTwoFailureTest` holds this on both platforms.
+
 **Several entries leave at the same time, and the workflow aggregate says on which thread.** Every
 store VanillaBP writes itself dispatches on `vanillabp.outbox.dispatch-threads` threads, four of
 them by default. `DispatchLanes` picks the thread for an entry from the workflow module, the BPMN
@@ -2984,6 +2996,7 @@ sequenceDiagram
 
   opt failure
     DP->>AD: isPhaseTwoFailureRepeatable(e)?
+    Note over RT: a start the core refused (RefusedStart in the causes) → BLOCKED after one attempt, the adapter is not asked
     Note over DP: true → retry with backoff · false → PhaseTwoPermanentFailure → BLOCKED after one attempt
     DP->>AD: kindOfPhaseTwoFailure(e)?
     Note over RT: COLLISION → the router repeats the dispatch at once, up to 4 times, in a new transaction each · the store hears only of the last failure

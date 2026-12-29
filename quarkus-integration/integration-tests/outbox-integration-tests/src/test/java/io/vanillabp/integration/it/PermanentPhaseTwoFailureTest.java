@@ -14,6 +14,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import io.quarkus.test.QuarkusExtensionTest;
+import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartContext;
+import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartInvoker;
 import io.vanillabp.integration.spi.PhaseTwoOutbox;
 import io.vanillabp.integration.test.Aggregate;
 import io.vanillabp.integration.test.AggregatePersistence;
@@ -22,6 +24,7 @@ import io.vanillabp.integration.test.WorkflowService;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.integration.test.utils.outbox.PhaseTwoOutboxReader;
 import io.vanillabp.integration.test.utils.outbox.PhaseTwoOutboxReader.Entry;
+import io.vanillabp.spi.service.BpmsStartTrigger;
 import jakarta.inject.Inject;
 import jakarta.transaction.UserTransaction;
 
@@ -59,6 +62,13 @@ public class PermanentPhaseTwoFailureTest {
           .addClass(TestMeterRegistryProducer.class)
           .addAsResource("workflow-module-descriptor/workflow-module", "META-INF/workflow-module"))
       .overrideRuntimeConfigKey("quarkus.datasource.jdbc.url", "jdbc:h2:mem:outbox-permanent-it;DB_CLOSE_DELAY=-1");
+
+  private static final String MODULE = "test-module";
+
+  private static final String PROCESS = "WorkflowService";
+
+  @Inject
+  BpmsInitiatedStartInvoker starts;
 
   @Inject
   WorkflowService workflowService;
@@ -169,6 +179,79 @@ public class PermanentPhaseTwoFailureTest {
         blockedEntriesCounted + 1.0,
         blockedEntriesCounted(),
         "a blocked entry is counted, because the gauge of waiting entries falls at that moment");
+
+  }
+
+  @Test
+  @DisplayName("A start the core refuses inside the dispatch blocks the entry after one attempt")
+  public void aStartTheCoreRefusesBlocksTheEntryImmediately() throws Exception {
+
+    // the adapter of this test calls every failure repeatable, except its own kind. So the
+    // answer has to come from the core
+    listener.insideEachDispatch(() -> {
+      try {
+        // a called process starts inside the call, as on an embedded engine. It carries an id
+        // which no workflow aggregate has
+        starts.startWorkflowByBpms(MODULE, PROCESS, new BpmsInitiatedStartContext() {
+
+          @Override
+          public String getStartEventId() {
+
+            return "StartEvent_Called";
+
+          }
+
+          @Override
+          public BpmsStartTrigger.Kind getKind() {
+
+            return BpmsStartTrigger.Kind.NONE;
+
+          }
+
+          @Override
+          public String getBusinessKey() {
+
+            return "nobody-has-this-id";
+
+          }
+
+        });
+      } catch (final RuntimeException e) {
+        // an engine wraps what its listener threw
+        throw new IllegalStateException("the engine rolled back", e);
+      }
+    });
+
+    userTransaction.begin();
+    final var attachedAggregateId = workflowService
+        .startWorkflow("refused-start-test")
+        .getId();
+    userTransaction.commit();
+    blockedAfterOneAttempt(attachedAggregateId);
+
+    final var reason = lastFailureOf(entriesOf(attachedAggregateId).getFirst().id());
+    assertTrue(
+        reason.contains("VanillaBP itself refused to start a workflow"),
+        "the entry does not say that the core refused the start: "
+            + reason);
+
+  }
+
+  /**
+   * @param entryId The id of an entry
+   * @return The reason which the entry keeps of its last failed attempt
+   */
+  private String lastFailureOf(
+      final String entryId) throws java.sql.SQLException {
+
+    try (var connection = dataSource.getConnection(); var query = connection
+        .prepareStatement("SELECT LAST_FAILURE FROM VANILLABP_PHASE_TWO_OUTBOX WHERE ID = ?")) {
+      query.setString(1, entryId);
+      try (var row = query.executeQuery()) {
+        assertTrue(row.next(), "the entry is gone");
+        return row.getString(1);
+      }
+    }
 
   }
 

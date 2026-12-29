@@ -24,12 +24,15 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.vanillabp.integration.adapter.migration.observability.MicrometerVanillaBpMetrics;
 import io.vanillabp.integration.adapter.migration.observability.VanillaBpMetrics;
 import io.vanillabp.integration.adapter.migration.outbox.JdbcPhaseTwoOutboxDispatcher;
+import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartContext;
+import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartInvoker;
 import io.vanillabp.integration.spi.PhaseOperation;
 import io.vanillabp.integration.spi.PhaseTwoOutbox;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.integration.test.utils.outbox.PhaseTwoOutboxReader;
 import io.vanillabp.integration.test.utils.outbox.PhaseTwoOutboxReader.Entry;
 import io.vanillabp.spi.process.ProcessService;
+import io.vanillabp.spi.service.BpmsStartTrigger;
 
 /**
  * The outbox repeats a failed dispatch. That is why losing a concurrency conflict does no
@@ -55,6 +58,13 @@ public class PermanentPhaseTwoFailureTest {
    * grow.
    */
   private static final long UNTIL_NOTHING_MORE_CAN_COME = 1500;
+
+  private static final String MODULE = "test-module";
+
+  private static final String PROCESS = "SampleWorkflowService";
+
+  @Autowired
+  private BpmsInitiatedStartInvoker starts;
 
   @Autowired
   private ProcessService<Aggregate> processService;
@@ -212,6 +222,75 @@ public class PermanentPhaseTwoFailureTest {
             .filter(attachedAggregate.getId()::equals)
             .count(),
         "the dispatch must not be repeated");
+
+  }
+
+  @Test
+  @DisplayName("A start the core refuses inside the dispatch blocks the entry after one attempt")
+  public void aStartTheCoreRefusesBlocksTheEntryImmediately() throws Exception {
+
+    // the adapter of this test calls every failure repeatable, except its own kind. So the
+    // answer has to come from the core
+    listener.insideEachDispatch(() -> {
+      try {
+        // a called process starts inside the call, as on an embedded engine. It carries an id
+        // which no workflow aggregate has
+        starts.startWorkflowByBpms(MODULE, PROCESS, new BpmsInitiatedStartContext() {
+
+          @Override
+          public String getStartEventId() {
+
+            return "StartEvent_Called";
+
+          }
+
+          @Override
+          public BpmsStartTrigger.Kind getKind() {
+
+            return BpmsStartTrigger.Kind.NONE;
+
+          }
+
+          @Override
+          public String getBusinessKey() {
+
+            return "nobody-has-this-id";
+
+          }
+
+        });
+      } catch (final RuntimeException e) {
+        // an engine wraps what its listener threw
+        throw new IllegalStateException("the engine rolled back", e);
+      }
+    });
+
+    final var attachedAggregate = startWorkflow("refused-start-test");
+    blockedAfterOneAttempt(attachedAggregate);
+
+    final var reason = lastFailureOf(entriesOf(attachedAggregate.getId()).getFirst().id());
+    assertTrue(
+        reason.contains("VanillaBP itself refused to start a workflow"),
+        "the entry does not say that the core refused the start: "
+            + reason);
+
+  }
+
+  /**
+   * @param entryId The id of an entry
+   * @return The reason which the entry keeps of its last failed attempt
+   */
+  private String lastFailureOf(
+      final String entryId) throws java.sql.SQLException {
+
+    try (var connection = dataSource.getConnection(); var query = connection
+        .prepareStatement("SELECT LAST_FAILURE FROM VANILLABP_PHASE_TWO_OUTBOX WHERE ID = ?")) {
+      query.setString(1, entryId);
+      try (var row = query.executeQuery()) {
+        assertTrue(row.next(), "the entry is gone");
+        return row.getString(1);
+      }
+    }
 
   }
 
