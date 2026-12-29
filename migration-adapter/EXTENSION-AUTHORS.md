@@ -256,6 +256,23 @@ exists so that nobody derives the ids from the sections they can see.
 
 ### Which BPMS holds this workflow
 
+Two kinds of methods answer this. Choose by the place you ask from:
+
+|                               Where you ask                                |         What to call         |                             What it costs                             |
+|----------------------------------------------------------------------------|------------------------------|-----------------------------------------------------------------------|
+| in a report, so inside a transaction of the application                    | `recordedLocationOfWorkflow` | reads VanillaBP's rows. It asks no BPMS and never waits               |
+| in the dispatch of your outbox entry, which runs in a transaction as well  | `recordedLocationOfWorkflow` | the same. If it is empty, throw `PhaseTwoRetryLater`                  |
+| in a read outside of any transaction, for example when a user opens a page | `locationOfWorkflow`         | reads the rows first. Without a row it asks the BPMS, and it may wait |
+
+`recordedLocationOfWorkflow` answers from the row written when the workflow started, or from an open
+task of the workflow. Empty means that VanillaBP does not know, never that there is no such
+workflow. `PhaseTwoRetryLater` gives the entry back to the outbox, and the next attempt may find the
+row. The wait is limited by `vanillabp.outbox.wait-for-visibility-at-most`. A workflow which started
+before VanillaBP wrote such rows has none until its next task. So plan for an entry which never finds
+one. `TheElectionReadsTheStartRowFirstTest` holds that this method asks no adapter.
+
+The rest of this section is about the two methods which may wait.
+
 Before you talk to a BPMS about a running workflow, ask `WorkflowElection#adapterIdOfWorkflow`. Both
 platforms provide it as a bean. During a migration the answer differs from workflow to workflow. If
 you asked the first-priority adapter instead, you would be wrong for every workflow which has

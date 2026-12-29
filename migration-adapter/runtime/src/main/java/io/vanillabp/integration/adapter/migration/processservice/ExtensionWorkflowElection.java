@@ -50,6 +50,18 @@ public final class ExtensionWorkflowElection implements WorkflowElection {
 
   }
 
+  @Override
+  public java.util.Optional<io.vanillabp.integration.extension.spi.election.WorkflowLocation> recordedLocationOfWorkflow(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final Object workflowAggregateId) {
+
+    return java.util.Optional.ofNullable(
+        processServiceOf(workflowModuleId, bpmnProcessId, "no row says which BPMS holds a workflow of it")
+            .recordedLocationOfWorkflow(workflowAggregateId));
+
+  }
+
   /**
    * The process service of a BPMN process which this application serves.
    *

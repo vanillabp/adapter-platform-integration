@@ -39,7 +39,7 @@ public interface WorkflowElection {
    * asks the BPMS as the javadoc of the type describes.
    * <p>
    * Call this only where you read, never where you report a change: a report must not wait, so
-   * it uses {@link #workflowStartOf} and {@link #openUserTasksOf} (column 4 of decision 5 in the
+   * it uses {@link #recordedLocationOfWorkflow}, {@link #workflowStartOf} and {@link #openUserTasksOf} (column 4 of decision 5 in the
    * repository's DECISIONS.md).
    *
    * @param workflowModuleId The workflow module of the workflow
@@ -103,6 +103,44 @@ public interface WorkflowElection {
 
     return new WorkflowLocation(
         adapterIdOfWorkflow(workflowModuleId, bpmnProcessId, workflowAggregateId), null);
+
+  }
+
+  /**
+   * Which BPMS holds this workflow, answered only from the rows VanillaBP wrote. No BPMS is
+   * asked, and nothing is waited for. So this is the election to use inside a transaction of the
+   * application and in the dispatch of an outbox entry.
+   * <p>
+   * It reads the row written when the workflow started. Without it, it reads the open task
+   * deliveries of the workflow. A row names the adapter which runs the workflow, and a workflow
+   * does not change its BPMS. A row whose adapter is not configured for the workflow any more
+   * counts as no row.
+   * <p>
+   * An empty answer means "VanillaBP does not know", as in {@link #workflowIdOf}. It never means
+   * "there is no such workflow". Inside the dispatch of an outbox entry, throw
+   * {@link io.vanillabp.integration.spi.PhaseTwoRetryLater} then. The row may be written a moment
+   * later, and the entry is tried again without holding a transaction open. Where a workflow has
+   * no row at all, for example one which started before VanillaBP wrote them, only
+   * {@link #locationOfWorkflow} finds it. Ask that one outside of any transaction.
+   * <p>
+   * The default takes the adapter which {@link #workflowStartOf} names. An implementation
+   * written before this method existed answers that.
+   *
+   * @param workflowModuleId The workflow module of the workflow
+   * @param bpmnProcessId The BPMN process of the workflow
+   * @param workflowAggregateId The ID of its workflow aggregate
+   * @return Where the workflow is, or {@link java.util.Optional#empty()} if no row says so
+   * @throws IllegalStateException If no workflow service of this application declares the BPMN
+   *           process
+   */
+  default java.util.Optional<WorkflowLocation> recordedLocationOfWorkflow(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final Object workflowAggregateId) {
+
+    return workflowStartOf(workflowModuleId, bpmnProcessId, workflowAggregateId)
+        .filter(start -> start.adapterId() != null)
+        .map(start -> new WorkflowLocation(start.adapterId(), start.workflowId()));
 
   }
 

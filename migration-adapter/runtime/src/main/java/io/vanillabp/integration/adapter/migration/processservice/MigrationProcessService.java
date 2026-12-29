@@ -2818,6 +2818,26 @@ public class MigrationProcessService<A> {
   }
 
   /**
+   * Where the workflow is, read from the delivery log alone
+   * ({@link io.vanillabp.integration.extension.spi.election.WorkflowElection#recordedLocationOfWorkflow}).
+   * The election cache is not asked. It is only a hint, and it would have to be probed.
+   *
+   * @param workflowAggregateId The ID of the workflow aggregate
+   * @return Where the workflow is, or <code>null</code> where no row names an adapter which is
+   *         configured for it
+   */
+  public io.vanillabp.integration.extension.spi.election.WorkflowLocation recordedLocationOfWorkflow(
+      final Object workflowAggregateId) {
+
+    final var recorded = deliveryRecords.workflowStartOf(workflowAggregateId);
+    return (recorded != null) && isAdapterOfThisWorkflow(recorded.adapterId())
+        ? new io.vanillabp.integration.extension.spi.election.WorkflowLocation(
+            recorded.adapterId(), recorded.workflowId())
+        : null;
+
+  }
+
+  /**
    * The BPMS' own id of the given workflow, as far as VanillaBP holds one. It is a hint
    * handed to an adapter, so that it can ask its engine by key instead of searching a read
    * model. It is also handed to an extension which asked where a workflow is, or which only
