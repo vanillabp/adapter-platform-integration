@@ -32,7 +32,7 @@ adapter does not name is refused below its id only where another type names the 
 of an adapter adds keys of its own. Several beans of one type are added up.
 
 **What follows.** Each adapter publishes the bean and removes its own check. The last sentence about
-two adapters in decision 155 ("Each adapter refuses that itself") no longer holds then.
+two adapters in decision 155 says so since this entry.
 
 Where this is referred to: javadoc of `KeysBelowAdapterIds`, `migration-adapter/ADAPTER-AUTHORS.md`,
 section "Naming the keys you read". Tests: `KeysBelowAdapterIdsTest` (core) and
