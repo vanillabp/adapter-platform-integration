@@ -39,6 +39,17 @@ jobs:
       actions: read
       issues: write
     steps:
+      # The script which reads a job log for the issue. It lives in the Camunda 8 adapter, which
+      # tests it. The repositories of the Business Cockpit check it out as well, so one reading
+      # of a job log serves all of them. An issue without an excerpt is better than no issue, so
+      # a failed checkout does not stop the report.
+      - uses: actions/checkout@v7
+        continue-on-error: true
+        with:
+          repository: vanillabp/camunda8-adapter
+          ref: main
+          path: camunda8-adapter
+          sparse-checkout: bin
       - name: Open, comment on or close the issue of the snapshot
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
@@ -122,26 +133,12 @@ jobs:
             --jq '.jobs[] | select(.name == "publish") | .id' | head -1) || true
           : > "$work/excerpt.md"
           if [ -n "${job_id:-}" ]; then
-            gh run view --job "$job_id" --log-failed > "$work/job.log" 2>/dev/null || true
-            # every log line starts with the job, the step and a timestamp
-            sed -E 's/^[^\t]*\t[^\t]*\t[^ ]+ //' "$work/job.log" > "$work/plain.log" || true
-            # Maven's own summary, without the lines it prints after every failure about the
-            # switches to re-run it with. The line which names the failed goal ends with a
-            # pointer to Maven's help pages. That pointer goes, the line stays: it is the one
-            # which says what broke
-            grep -aE '^\[ERROR\]' "$work/plain.log" \
-              | sed -E 's/ -> \[Help [0-9]+\]$//' \
-              | grep -avE '^\[ERROR\][[:space:]]*$|\[Help [0-9]+\] http|To see the full stack trace|Re-run Maven using|For more information about the errors|After correcting the problems|mvn <args> -rf|See dump files|See /home/runner/' \
-              | head -30 > "$work/excerpt.md" || true
-            if [ ! -s "$work/excerpt.md" ]; then
-              # Maven said nothing, for instance because a step after the build failed. The
-              # ten lines up to the runner's own error are what is left.
-              end=$(grep -anF '##[error]' "$work/plain.log" | tail -1 | cut -d: -f1) || true
-              if [ -n "${end:-}" ]; then
-                start=$(( end > 9 ? end - 9 : 1 ))
-                sed -n "${start},${end}p" "$work/plain.log" > "$work/excerpt.md" || true
-              fi
-            fi
+            # A job log carries colour codes, and gh refuses to print a response with escape
+            # sequences unless told to. Without the flag every excerpt came out empty.
+            gh api --allow-escape-sequences "repos/$GH_REPO/actions/jobs/$job_id/logs" \
+              > "$work/job.log" 2>/dev/null || true
+            camunda8-adapter/bin/job-log-excerpt.sh "$work/job.log" \
+              > "$work/excerpt.md" || true
           fi
 
           {
@@ -164,8 +161,8 @@ jobs:
               cat "$work/excerpt.md"
               echo '```'
             else
-              echo "Nothing in that log is marked as an error. The run itself is the place to"
-              echo "read."
+              echo "The log of that job gives no reason which could be quoted here. The run"
+              echo "itself is the place to read."
             fi
             echo
             echo "The test reports of a failed build are attached to the run as"
