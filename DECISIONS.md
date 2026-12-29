@@ -1922,7 +1922,7 @@ every handler.
 
 **One list serves both ways.** `TextValueTypes` names the types for which a value travels as text,
 and the text each of them travels as. The way out writes that text, and the way back reads exactly
-that text and nothing else. The list holds an enum (by the name of its constant), `UUID`, `Instant`,
+that text and nothing else. A point in time is also read in the form of FEEL. The list holds an enum (by the name of its constant), `UUID`, `Instant`,
 `LocalDate`, `LocalTime`, `LocalDateTime`, `OffsetDateTime`, `OffsetTime`, `ZonedDateTime`, `Year`,
 `YearMonth`, `MonthDay`, `Duration`, `Period`, `ZoneId`, `ZoneOffset`, `java.util.Date` and
 `java.util.TimeZone`. Nothing can promise anything about a form the platform never writes. So a text
@@ -2498,7 +2498,8 @@ the plain one. It decides from the STATE of the workflow, not from the kind of t
 - the BPMS holds no name: somebody started this workflow past VanillaBP. The
   `@WorkflowStartedByBpms` method builds the aggregate and names it, and the adapter writes that
   name into the BPMS.
-- the BPMS holds a name which no workflow aggregate carries: the start is refused. The message says
+- the BPMS holds a name which no workflow aggregate carries, unless it is the id of the workflow
+  which called it: the start is refused. The message says
   that VanillaBP names a workflow, names the value the BPMS holds, and says where it is kept.
 - an unnamed start reaches a process without such a method: the start is refused, and the message
   carries the method to write. That is a runtime refusal, so the BPMS makes an incident of it.
