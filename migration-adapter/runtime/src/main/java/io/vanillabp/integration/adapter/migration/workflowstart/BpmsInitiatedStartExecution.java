@@ -123,7 +123,7 @@ public final class BpmsInitiatedStartExecution {
         ? nameTheBpmsHolds(processService, context)
         : null;
     if (nameTheBpmsHolds == null) {
-      throw new IllegalStateException(
+      throw new RefusedStart(
           """
               The called process '%s' of workflow module '%s' started at start event '%s'%s without \
               the id of a workflow aggregate! It is declared in 'secondaryBpmnProcesses', so it \
@@ -209,7 +209,7 @@ public final class BpmsInitiatedStartExecution {
       return theWorkflowTheBpmsNamed(processService, context, nameTheBpmsHolds);
     }
     if (handler == null) {
-      throw new IllegalStateException(refusalWithoutAMethod);
+      throw new RefusedStart(refusalWithoutAMethod);
     }
 
     final var aggregateClass = processService.getWorkflowAggregateClass();
@@ -292,7 +292,7 @@ public final class BpmsInitiatedStartExecution {
         .map(processService::loadWorkflowAggregateById)
         .orElse(null);
     if (existing == null) {
-      throw new IllegalStateException(
+      throw new RefusedStart(
           ("The start of BPMN process '%s' of workflow module '%s' at start event '%s' is refused: the "
               + "BPMS knows this workflow as '%s' (%s) and no workflow aggregate of class '%s' carries "
               + "that id%s. VanillaBP names a workflow and nobody else: the id of a workflow is the id "

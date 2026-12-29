@@ -1770,7 +1770,7 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
 
     final var entry = entries.get(new RegistryKey(workflowModuleId, bpmnProcessId));
     if ((entry == null) || (entry.processService == null)) {
-      throw new IllegalStateException(
+      throw new io.vanillabp.integration.adapter.migration.workflowstart.RefusedStart(
           """
               No @WorkflowService class is registered for BPMN process '%s' of workflow module \
               '%s' - the BPMS started a workflow of it (start event '%s') but there is nothing to \

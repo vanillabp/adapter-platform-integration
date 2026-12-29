@@ -3405,7 +3405,8 @@ public class MigrationProcessService<A> {
    * A failure which repeating cannot fix blocks the entry right away. A conflict which the
    * adapter calls a collision is marked, so the router repeats it at once instead of
    * leaving it to the backoff of the outbox. A refusal of a busy BPMS is marked as well, so
-   * the store plans it again without counting an attempt.
+   * the store plans it again without counting an attempt. A start which the core itself refused
+   * is permanent, and the adapter is not asked about it.
    *
    * @param adapter The adapter executing the operation
    * @param operationDescription What was attempted, for the message
@@ -3419,6 +3420,15 @@ public class MigrationProcessService<A> {
     try {
       operation.run();
     } catch (final RuntimeException e) {
+      if (io.vanillabp.integration.adapter.migration.workflowstart.RefusedStart.isTheCauseOf(e)) {
+        throw new PhaseTwoPermanentFailure(
+            """
+                Phase two of %s failed at adapter '%s', because VanillaBP itself refused to start a \
+                workflow in it. Repeating it cannot help, so the outbox entry is blocked after this \
+                attempt. Look at the cause, change the model or the application as it says, and then \
+                plan the entry again or remove it."""
+                .formatted(operationDescription, adapter.getAdapterId()), e);
+      }
       if (adapter.isPhaseTwoFailureRepeatable(e)) {
         throw markedWithItsKind(adapter, operationDescription, e);
       }
