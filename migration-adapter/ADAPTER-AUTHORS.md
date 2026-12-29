@@ -547,6 +547,14 @@ with them. For an element without a name, the answer is nothing, not a guess. Th
 the `userTask` factory without a name did not change. So an adapter which does not read a name still
 compiles and behaves as it did.
 
+Fill `multiInstanceElements` too, with `withMultiInstanceElements(ids)`. It holds the ids of ALL
+multi-instance elements of the model which the task runs in, the outermost first, and the task itself
+if it iterates. Leave out the elements of a calling process. Fill it in both places where you build
+a spec: while you wire a model, and in `ProcessVersionCatalog#tasksOfVersion` for a held version. The
+core then warns about a method which names an element none of its tasks runs in (decision 153). An
+empty list says that the task runs in no such element. `null` says that you do not report the chain,
+and then the core stays silent.
+
 If your BPMS can start a workflow by itself, ask `BpmsInitiatedStartInvoker` to validate the start
 events you found. Throw where your BPMS cannot report such a start at all. A workflow which runs
 without an aggregate is worse than a failed deployment. That validation is also where the application

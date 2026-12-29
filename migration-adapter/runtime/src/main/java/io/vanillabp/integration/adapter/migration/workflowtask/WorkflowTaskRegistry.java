@@ -231,6 +231,17 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
   private final Map<DeployedModelKey, List<BpmnTaskSpec>> tasksOfDeployedModels = new ConcurrentHashMap<>();
 
   /**
+   * The models of the versions which a BPMS still holds, per workflow module. They are
+   * collected while the versions are read, and dropped once the module was judged.
+   */
+  private final Map<String, List<MultiInstanceElementsNeverReached.Model>> modelsOfHeldVersions = new ConcurrentHashMap<>();
+
+  /**
+   * Which methods name a multi-instance element their tasks never run in.
+   */
+  private final MultiInstanceElementsNeverReached multiInstanceElementsNeverReached;
+
+  /**
    * The bare registry: handlers are wired and invoked, and no startup check runs.
    * <p>
    * Everything a platform integration knows is missing here: the sync model, the
@@ -343,11 +354,13 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
     this.fullSyncCheck = new io.vanillabp.integration.adapter.migration.sync.FullSyncCheck(aggregateSync, properties);
     this.portableValuesCheck = new PortableValuesCheck(aggregateSync, properties);
     this.outfadedVersions = new OutfadedProcessVersions(properties);
+    this.multiInstanceElementsNeverReached = new MultiInstanceElementsNeverReached(
+        findings, WorkflowTaskRegistry::matches);
     this.implementedExternally = new ImplementedExternallyCheck(properties, findings);
     this.deployedVersionsCheck = new DeployedProcessVersionsCheck(
         processVersions, outfadedVersions, this::tasksNotServedInVersion, this::handlersNotServingAnyVersion, this, this::reportConcurrentTokenElementsOfHeldVersions, scoping == null
             ? null
-            : scoping::reportIdentifiersOfHeldVersion, this::itemsAHeldVersionNeverNames, this::elementsTheDeployedVersionLeavesUnserved, properties == null
+            : scoping::reportIdentifiersOfHeldVersion, this::itemsAHeldVersionNeverNames, this::elementsTheDeployedVersionLeavesUnserved, this::rememberTheModelOfAHeldVersion, properties == null
                 // a registry built without a configuration is a test fixture. It has no start to
                 // close either
                 ? new io.vanillabp.integration.adapter.migration.startup.StartupFindings()
@@ -1520,6 +1533,90 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
 
   }
 
+  private void rememberTheModelOfAHeldVersion(
+      final String adapterId,
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String version,
+      final Collection<BpmnTaskSpec> tasks) {
+
+    modelsOfHeldVersions
+        .computeIfAbsent(workflowModuleId, ignored -> new java.util.concurrent.CopyOnWriteArrayList<>())
+        .add(new MultiInstanceElementsNeverReached.Model(adapterId, bpmnProcessId, version, tasks));
+
+  }
+
+  /**
+   * Hands every model and every method of a workflow module to
+   * {@link MultiInstanceElementsNeverReached}.
+   */
+  private void reportMultiInstanceElementsNeverReached(
+      final String workflowModuleId) {
+
+    final var models = new LinkedList<MultiInstanceElementsNeverReached.Model>();
+    tasksOfDeployedModels
+        .forEach((
+            model,
+            tasks) -> {
+          if (model.workflowModuleId().equals(workflowModuleId)) {
+            models.add(new MultiInstanceElementsNeverReached.Model(
+                model.adapterId(), model.bpmnProcessId(), model.adapterId() == null
+                    ? null
+                    : processVersions
+                        .deployedVersion(model.adapterId(), workflowModuleId, model.bpmnProcessId()), tasks));
+          }
+        });
+    final var held = modelsOfHeldVersions.remove(workflowModuleId);
+    if (held != null) {
+      models.addAll(held);
+    }
+    models
+        .sort(java.util.Comparator
+            .comparing(MultiInstanceElementsNeverReached.Model::bpmnProcessId)
+            .thenComparing(model -> String.valueOf(model.adapterId()))
+            .thenComparing(model -> String.valueOf(model.version())));
+    final var registrations = new LinkedList<MultiInstanceElementsNeverReached.Registration>();
+    entries
+        .entrySet()
+        .stream()
+        .filter(entry -> entry.getKey().workflowModuleId().equals(workflowModuleId))
+        .forEach(entry -> {
+          final var bpmnProcessId = entry.getKey().bpmnProcessId();
+          final var resolver = processVersions.resolverFor(workflowModuleId, bpmnProcessId);
+          final var mayBeCalled = mayBeCalledByAnotherProcess(workflowModuleId, bpmnProcessId);
+          entry
+              .getValue().handlers
+              .forEach(handler -> registrations
+                  .add(new MultiInstanceElementsNeverReached.Registration(
+                      bpmnProcessId, handler, resolver, mayBeCalled)));
+        });
+    multiInstanceElementsNeverReached.report(workflowModuleId, registrations, models);
+
+  }
+
+  /**
+   * Whether a call activity of another process may start this one on the same workflow
+   * aggregate. The core does not see call activities. So it answers <code>true</code> for a
+   * called process, and for a process at the top which has a second process at the top next to
+   * it on the same aggregate.
+   */
+  private boolean mayBeCalledByAnotherProcess(
+      final String workflowModuleId,
+      final String bpmnProcessId) {
+
+    return isACalledProcess(workflowModuleId, bpmnProcessId) || entries
+        .entrySet()
+        .stream()
+        .filter(other -> other.getKey().workflowModuleId().equals(workflowModuleId))
+        .filter(other -> !other.getKey().bpmnProcessId().equals(bpmnProcessId))
+        .filter(other -> other.getValue().declaredAsPrimary && other.getValue().wiringValidated)
+        .anyMatch(other -> workflowsShareTheWorkflowAggregate(
+            workflowModuleId,
+            bpmnProcessId,
+            other.getKey().bpmnProcessId()));
+
+  }
+
   @Override
   public void resolveProcessVersions(
       final String workflowModuleId) {
@@ -1577,6 +1674,7 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
     // a method which never runs is a statement about the whole workflow module. So it is
     // made once every BPMN process of the module was asked about its versions
     deployedVersionsCheck.reportDeadHandlers(workflowModuleId);
+    reportMultiInstanceElementsNeverReached(workflowModuleId);
 
     bpmsInitiatedStarts.resolveProcessVersions(workflowModuleId);
     workflowEndedHandlers.resolveProcessVersions(workflowModuleId);

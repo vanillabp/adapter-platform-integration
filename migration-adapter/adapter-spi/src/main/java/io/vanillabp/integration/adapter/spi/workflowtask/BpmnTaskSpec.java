@@ -9,8 +9,9 @@ import io.vanillabp.integration.spi.workflowtask.BpmnTaskElement;
  * during <code>wireBpmn</code>. An extension reads its names as {@link BpmnTaskElement} of
  * the integration SPI and never names this record.
  * <p>
- * {@link #name()} and {@link #multiInstanceElementsWithoutAnItem()} come LAST, although
- * both belong next to the activity id. Each was added later, to a record which every adapter
+ * {@link #name()}, {@link #multiInstanceElementsWithoutAnItem()} and
+ * {@link #multiInstanceElements()} come late, although they belong next to the activity id.
+ * Each was added later, to a record which every adapter
  * and every test already filled. Adding them at the end keeps the constructors those callers
  * use as they are.
  *
@@ -52,6 +53,13 @@ import io.vanillabp.integration.spi.workflowtask.BpmnTaskElement;
  *          have a method of its own. But a listener can be marked as served elsewhere by the
  *          element id as well as by its task definition. So one line covers every listener of
  *          an element (see {@link ImplementedExternally})
+ * @param multiInstanceElements The ids of ALL multi-instance elements of this model which the
+ *          task runs in, the outermost first, and the task itself if it iterates. Those which
+ *          name their item and those which do not. Only elements of the model the task is in:
+ *          an element of a calling process is not part of it. An empty list means that the
+ *          task runs in no such element. The answer <code>null</code> means that this adapter
+ *          does not report the chain. Then the core does not check which elements a method may
+ *          name. See decision 153 in the repository's DECISIONS.md
  */
 public record BpmnTaskSpec(
                            String activityId,
@@ -59,7 +67,46 @@ public record BpmnTaskSpec(
                            boolean optional,
                            String name,
                            java.util.List<String> multiInstanceElementsWithoutAnItem,
-                           boolean listener) implements BpmnTaskElement {
+                           boolean listener,
+                           java.util.List<String> multiInstanceElements) implements BpmnTaskElement {
+
+  /**
+   * A task spec without the whole multi-instance chain. An adapter which does not report the
+   * chain writes this.
+   *
+   * @param activityId The BPMN activity ID
+   * @param taskDefinition The task definition (may be <code>null</code>)
+   * @param optional Whether the element is a user task (see {@link #optional()})
+   * @param name The BPMN <code>name</code> attribute (may be <code>null</code>)
+   * @param multiInstanceElementsWithoutAnItem See
+   *          {@link #multiInstanceElementsWithoutAnItem()}
+   * @param listener Whether this is a listener on the element (see {@link #listener()})
+   */
+  public BpmnTaskSpec(
+      final String activityId,
+      final String taskDefinition,
+      final boolean optional,
+      final String name,
+      final java.util.List<String> multiInstanceElementsWithoutAnItem,
+      final boolean listener) {
+
+    this(activityId, taskDefinition, optional, name, multiInstanceElementsWithoutAnItem, listener, null);
+
+  }
+
+  /**
+   * This spec with the whole multi-instance chain of the task.
+   *
+   * @param elementIds See {@link #multiInstanceElements()}
+   * @return A copy which carries the chain
+   */
+  public BpmnTaskSpec withMultiInstanceElements(
+      final java.util.List<String> elementIds) {
+
+    return new BpmnTaskSpec(
+        activityId, taskDefinition, optional, name, multiInstanceElementsWithoutAnItem, listener, elementIds);
+
+  }
 
   /**
    * A task spec of an element, not of a listener. Every adapter wrote this before listeners
