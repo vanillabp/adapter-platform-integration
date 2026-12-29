@@ -52,6 +52,13 @@ public class DeliveryOfAnUnknownWorkflowException extends RuntimeException {
     NOT_STARTED_HERE,
 
     /**
+     * A workflow aggregate of ANOTHER workflow service of this application has the id. So the
+     * workflow of the delivery most likely lost its own id. That happens when a called process with a
+     * workflow aggregate of its own ends, and the BPMS copies its variables back to the caller.
+     */
+    ID_OF_ANOTHER_WORKFLOW,
+
+    /**
      * Nothing can be said: there is no delivery log, it could not be read, the delivery names
      * no workflow, or the row names a different workflow of the same aggregate id. The message
      * names both situations.
@@ -199,9 +206,12 @@ public class DeliveryOfAnUnknownWorkflowException extends RuntimeException {
       final String workflowId,
       final StartRecord startRecord) {
 
-    final var opening = startRecord == StartRecord.STARTED_HERE
-        ? "This application was given a task of a workflow whose workflow aggregate is gone."
-        : "This application was given a task of a workflow it does not own.";
+    final var opening = switch (startRecord) {
+      case STARTED_HERE -> "This application was given a task of a workflow whose workflow aggregate is gone.";
+      case ID_OF_ANOTHER_WORKFLOW -> "This application was given a task of a workflow which seems to carry the ID "
+          + "of another workflow.";
+      case NOT_STARTED_HERE, NOT_KNOWN -> "This application was given a task of a workflow it does not own.";
+    };
     final var facts = """
         %s The BPMS named the workflow aggregate '%s' of class '%s', and no workflow aggregate \
         of that ID is stored here.
@@ -242,6 +252,17 @@ public class DeliveryOfAnUnknownWorkflowException extends RuntimeException {
           started before VanillaBP 2. If this workflow is that old, this application may have \
           owned it, and %s"""
           .formatted(anotherApplication, deleted);
+      case ID_OF_ANOTHER_WORKFLOW -> """
+          But a workflow aggregate of another workflow service of this application has that ID. So \
+          this workflow most likely lost its own ID. A call activity of this process called a \
+          process which has a workflow aggregate of its own. When that process ended, the BPMS \
+          copied its variables back, and its ID replaced the one of this workflow. Change the call \
+          activity so that it hands back only the variables this process needs, and never the ID. To \
+          repair this workflow, write the ID of its own workflow aggregate back into the variable.
+          There is one other reading, if this process has no such call activity. Two aggregates may \
+          have the same ID by chance, and another application shares this BPMS and owns this \
+          workflow. %s"""
+          .formatted(anotherApplication);
       case NOT_KNOWN -> """
           Two situations end up here and VanillaBP cannot tell them apart:
             1. Another application shares this BPMS and owns this workflow. %s

@@ -415,7 +415,7 @@ public class AReportInsideTheStartOfAWorkflowTest {
 
           }
 
-        }, new NoTransactions());
+        }, new NoTransactions(), org.mockito.Mockito.mock(BpmsInitiatedStartExecution.IdsOfOtherWorkflows.class));
 
   }
 

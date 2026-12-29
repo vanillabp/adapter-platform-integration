@@ -23,6 +23,7 @@ import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartInvo
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartResult;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartSpec;
 import io.vanillabp.integration.adapter.spi.workflowtask.BpmnTaskSpec;
+import io.vanillabp.integration.adapter.spi.workflowtask.DeliveryOfAnUnknownWorkflowException;
 import io.vanillabp.integration.adapter.spi.workflowtask.OpenTaskProbe;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskExistence;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
@@ -1287,11 +1288,91 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
                         .stream()
                         .map(candidate -> "'%s' (%s)".formatted(candidate.describe(), candidate.describeWiring()))
                         .collect(Collectors.joining(", ")))));
-    return entry.processService.executeWorkflowTask(
-        handler,
-        context,
-        transactionRunner,
-        rollbackRuleRemedies);
+    try {
+      return entry.processService.executeWorkflowTask(
+          handler,
+          context,
+          transactionRunner,
+          rollbackRuleRemedies);
+    } catch (final DeliveryOfAnUnknownWorkflowException refusal) {
+      // only the registry knows the other workflow services. The id of another workflow most
+      // likely means that this workflow lost its own one, and then the usual advice leads
+      // nowhere. A start row of this very workflow is the better evidence, so it wins
+      if ((refusal
+          .getStartRecord() == DeliveryOfAnUnknownWorkflowException.StartRecord.STARTED_HERE) || !idsOfWorkflowsNextTo(
+              workflowModuleId, bpmnProcessId, entry.processService)
+              .isTheIdOfAnotherWorkflow(refusal.getWorkflowAggregateId())) {
+        throw refusal;
+      }
+      final var overwritten = new DeliveryOfAnUnknownWorkflowException(
+          refusal.getAdapterId(), workflowModuleId, bpmnProcessId, refusal.getTaskDefinition(), entry.processService
+              .getWorkflowAggregateClass()
+              .getName(), refusal.getWorkflowAggregateId(), refusal
+                  .getWorkflowId(), DeliveryOfAnUnknownWorkflowException.StartRecord.ID_OF_ANOTHER_WORKFLOW);
+      overwritten.setStackTrace(refusal.getStackTrace());
+      throw overwritten;
+    }
+
+  }
+
+  /**
+   * What this registry knows about the ids of the workflows which work on another workflow
+   * aggregate than the given process.
+   */
+  private io.vanillabp.integration.adapter.migration.workflowstart.BpmsInitiatedStartExecution.IdsOfOtherWorkflows idsOfWorkflowsNextTo(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final MigrationProcessService<?> processService) {
+
+    return new io.vanillabp.integration.adapter.migration.workflowstart.BpmsInitiatedStartExecution.IdsOfOtherWorkflows() {
+
+      @Override
+      public boolean worksOnAnotherAggregate(
+          final String callingBpmnProcessId) {
+
+        return !workflowsShareTheWorkflowAggregate(workflowModuleId, bpmnProcessId, callingBpmnProcessId);
+
+      }
+
+      @Override
+      public boolean isTheIdOfAnotherWorkflow(
+          final String workflowAggregateId) {
+
+        final var asked = new java.util.HashSet<Class<?>>();
+        asked.add(processService.getWorkflowAggregateClass());
+        return entries
+            .values()
+            .stream()
+            .map(entry -> entry.processService)
+            .filter(java.util.Objects::nonNull)
+            .filter(other -> asked.add(other.getWorkflowAggregateClass()))
+            .anyMatch(other -> hasAnAggregateOfThatId(other, workflowAggregateId));
+
+      }
+
+    };
+
+  }
+
+  private static boolean hasAnAggregateOfThatId(
+      final MigrationProcessService<?> processService,
+      final String workflowAggregateId) {
+
+    try {
+      return io.vanillabp.integration.adapter.migration.processservice.AggregateIdRoundTrip
+          .convertIfItFits(workflowAggregateId, processService.getAggregateIdType())
+          .map(processService::loadWorkflowAggregateById)
+          .isPresent();
+    } catch (final RuntimeException e) {
+      // a persistence which cannot answer knows nothing. Then the refusal stays what it was
+      log
+          .debug(
+              "Could not ask for a workflow aggregate '{}' of class '{}'",
+              workflowAggregateId,
+              processService.getWorkflowAggregateClass().getName(),
+              e);
+      return false;
+    }
 
   }
 
@@ -1795,7 +1876,11 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
     }
 
     final var result = bpmsInitiatedStarts
-        .start(entry.processService, context, entry.processService.getTransactionRunner(transactionRunner));
+        .start(
+            entry.processService,
+            context,
+            entry.processService.getTransactionRunner(transactionRunner),
+            idsOfWorkflowsNextTo(workflowModuleId, bpmnProcessId, entry.processService));
     if ((aggregateSync == null) || (context
         .getAggregateSyncMode() == io.vanillabp.integration.adapter.spi.AggregateSyncMode.NONE)) {
       return result;

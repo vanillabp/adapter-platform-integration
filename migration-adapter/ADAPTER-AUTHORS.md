@@ -562,6 +562,17 @@ learns that a start event of its process has no `@WorkflowStartedByBpms` method.
 even for an application which wrote no such method. Ask `WorkflowEndedInvoker` whether a handler for
 the end of a workflow exists at all, and attach your listener only where it does.
 
+A call activity may call a process which has a workflow aggregate of its own. If your BPMS hands the
+caller's variables over, the caller's id arrives in the variable named after the id attribute. Answer
+`BpmsInitiatedStartContext#getCallingWorkflow` with the plain process id and the aggregate id of the
+calling instance, if you can say them without a search which may lag behind. The core then ignores
+that id and asks the application for the aggregate. If you cannot, keep the id out of the called
+process in the model you deploy. Otherwise two aggregates with the same number as their id can be
+mixed up. If your BPMS copies the variables of a called process back at its end, its id would replace
+the one of the caller. Only you can prevent that, in the deployed model. Do both only where
+`workflowsShareTheWorkflowAggregate` answers `false`: a process on the aggregate of its caller needs
+the id.
+
 If you can read your model, report the messages which start a process with
 `BpmsInitiatedStartInvoker.reportStartMessages(adapterId, module, process, names)`, once per
 executable process. The names are the plain ones, so strip your prefix the way you do for signal

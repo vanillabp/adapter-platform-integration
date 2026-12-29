@@ -28,20 +28,53 @@ import io.vanillabp.integration.spi.TransactionRunner;
  * <li>The BPMS holds no name. Then somebody started this workflow without VanillaBP. The
  * <code>&#64;WorkflowStartedByBpms</code> method builds the aggregate and names it, and the
  * adapter writes that name into the BPMS.</li>
- * <li>The BPMS holds a name which no workflow aggregate has. Then the workflow was started
+ * <li>The BPMS holds the name of the workflow which CALLED this one. Then a call activity
+ * handed it over with its other variables, and it says nothing about this workflow. It is
+ * ignored, so this is the case above.</li>
+ * <li>The BPMS holds any other name which no workflow aggregate has. Then the workflow was started
  * under a name which VanillaBP did not give it, and the start is refused.</li>
  * </ul>
  * VanillaBP builds nothing itself. An object which comes into existence without the
  * application does not have the application's values. For a workflow which nobody started
  * through VanillaBP, that would be the very first thing that ever happens to it.
  * <p>
- * Decision 69 in the repository's DECISIONS.md has the rule and what it replaced.
+ * Decision 69 in the repository's DECISIONS.md has the rule and what it replaced. For the id of
+ * the caller see
+ * {@code DECISIONS.pending/a-called-process-with-its-own-aggregate-ignores-the-id-of-its-caller.md}.
  */
 public final class BpmsInitiatedStartExecution {
 
   private static final Logger log = LoggerFactory.getLogger(BpmsInitiatedStartExecution.class);
 
   private BpmsInitiatedStartExecution() {
+  }
+
+  /**
+   * What the core knows about the ids of other workflows. It decides whether a variable holds
+   * the id of the caller and not the id of the started workflow.
+   */
+  public interface IdsOfOtherWorkflows {
+
+    /**
+     * Whether the calling process works on another workflow aggregate than the started one. A
+     * process which this application does not serve does.
+     *
+     * @param callingBpmnProcessId The plain id of the calling BPMN process
+     * @return Whether the ids of the caller say nothing about the started workflow
+     */
+    boolean worksOnAnotherAggregate(
+        String callingBpmnProcessId);
+
+    /**
+     * Whether a workflow aggregate of another class than the one of the started process has that
+     * id. It loads aggregates, so it is asked only where the start would be refused otherwise.
+     *
+     * @param workflowAggregateId The serialized id
+     * @return Whether another workflow service of this application has such an aggregate
+     */
+    boolean isTheIdOfAnotherWorkflow(
+        String workflowAggregateId);
+
   }
 
   /**
@@ -61,6 +94,7 @@ public final class BpmsInitiatedStartExecution {
    *          <code>handler</code> is <code>null</code>
    * @param context The adapter's notification
    * @param transactionRunner The platform's transaction runner
+   * @param otherWorkflows What the core knows about the ids of other workflows
    * @return The aggregate's ID and the variables the adapter writes back (the aggregate-ID
    *         variable; the caller adds the shared aggregate values)
    */
@@ -69,15 +103,19 @@ public final class BpmsInitiatedStartExecution {
       final BpmsInitiatedStartHandler handler,
       final String refusalWithoutAMethod,
       final BpmsInitiatedStartContext context,
-      final TransactionRunner transactionRunner) {
+      final TransactionRunner transactionRunner,
+      final IdsOfOtherWorkflows otherWorkflows) {
 
-    final var nameTheBpmsHolds = nameTheBpmsHolds(processService, context);
+    final var nameTheBpmsHolds = isTheIdOfTheCaller(processService, context, otherWorkflows)
+        ? null
+        : nameTheBpmsHolds(processService, context);
     final Supplier<BpmsInitiatedStartResult> transactionalWork = () -> decide(
         processService,
         handler,
         refusalWithoutAMethod,
         context,
-        nameTheBpmsHolds);
+        nameTheBpmsHolds,
+        otherWorkflows);
 
     // the started instance is the activation in which the application's handler runs. So
     // what it plans can be told apart from what a second firing of the same start event
@@ -203,10 +241,20 @@ public final class BpmsInitiatedStartExecution {
       final BpmsInitiatedStartHandler handler,
       final String refusalWithoutAMethod,
       final BpmsInitiatedStartContext context,
-      final String nameTheBpmsHolds) {
+      final String nameTheBpmsHolds,
+      final IdsOfOtherWorkflows otherWorkflows) {
 
     if (nameTheBpmsHolds != null) {
-      return theWorkflowTheBpmsNamed(processService, context, nameTheBpmsHolds);
+      final var named = theWorkflowTheBpmsNamed(processService, context, nameTheBpmsHolds);
+      if (named != null) {
+        return named;
+      }
+      if (hasABusinessKey(context) || !otherWorkflows.isTheIdOfAnotherWorkflow(nameTheBpmsHolds)) {
+        throw theRefusalOfAnUnknownName(processService, context, nameTheBpmsHolds);
+      }
+      // the BPMS did not say who called this instance. But the id is the one of another
+      // workflow of this application, and only a call activity brings it here
+      reportTheIgnoredId(processService, context, nameTheBpmsHolds);
     }
     if (handler == null) {
       throw new RefusedStart(refusalWithoutAMethod);
@@ -275,12 +323,13 @@ public final class BpmsInitiatedStartExecution {
   }
 
   /**
-   * What to do with a workflow for which the BPMS already has a name. Nothing, where a
-   * workflow aggregate has that name. A refusal, where none has it.
+   * What to do with a workflow for which the BPMS already has a name. Nothing is built where a
+   * workflow aggregate has that name.
    * <p>
    * A name which does not even fit the type of the id attribute, such as a text for a
-   * numeric id, cannot be the id of any workflow aggregate. So it names none, and it is
-   * refused like every other name which nothing has.
+   * numeric id, cannot be the id of any workflow aggregate. So it names none.
+   *
+   * @return The answer for the adapter, or <code>null</code> where no aggregate has the name
    */
   private static <A> BpmsInitiatedStartResult theWorkflowTheBpmsNamed(
       final MigrationProcessService<A> processService,
@@ -292,23 +341,7 @@ public final class BpmsInitiatedStartExecution {
         .map(processService::loadWorkflowAggregateById)
         .orElse(null);
     if (existing == null) {
-      throw new RefusedStart(
-          ("The start of BPMN process '%s' of workflow module '%s' at start event '%s' is refused: the "
-              + "BPMS knows this workflow as '%s' (%s) and no workflow aggregate of class '%s' carries "
-              + "that id%s. VanillaBP names a workflow and nobody else: the id of a workflow is the id "
-              + "of its workflow aggregate, and the application gives it in a @WorkflowStartedByBpms "
-              + "method. Either start this workflow through ProcessService, which writes that id into "
-              + "the BPMS, or start it without a name of your own and let that method name it. "
-              + "Refusing is all VanillaBP does here - what follows is what this BPMS does with any "
-              + "failing handler.")
-              .formatted(
-                  processService.getBpmnProcessId(),
-                  processService.getWorkflowModuleId(),
-                  context.getStartEventId(),
-                  nameTheBpmsHolds,
-                  whereTheNameIsKept(processService, context),
-                  processService.getWorkflowAggregateClass().getName(),
-                  describeOrigin(context)));
+      return null;
     }
     // the workflow is already ours. The application started it, or the BPMS reported this
     // start before (a retried listener job, a replayed engine transaction). The dispatch of
@@ -333,6 +366,86 @@ public final class BpmsInitiatedStartExecution {
         existing,
         false,
         context.getKind() == io.vanillabp.spi.service.BpmsStartTrigger.Kind.MESSAGE);
+
+  }
+
+  /**
+   * The refusal of a start under a name which no workflow aggregate has.
+   */
+  private static <A> RefusedStart theRefusalOfAnUnknownName(
+      final MigrationProcessService<A> processService,
+      final BpmsInitiatedStartContext context,
+      final String nameTheBpmsHolds) {
+
+    return new RefusedStart(
+        ("The start of BPMN process '%s' of workflow module '%s' at start event '%s' is refused: the "
+            + "BPMS knows this workflow as '%s' (%s) and no workflow aggregate of class '%s' carries "
+            + "that id%s. VanillaBP names a workflow and nobody else: the id of a workflow is the id "
+            + "of its workflow aggregate, and the application gives it in a @WorkflowStartedByBpms "
+            + "method. Either start this workflow through ProcessService, which writes that id into "
+            + "the BPMS, or start it without a name of your own and let that method name it. "
+            + "Refusing is all VanillaBP does here - what follows is what this BPMS does with any "
+            + "failing handler.")
+            .formatted(
+                processService.getBpmnProcessId(),
+                processService.getWorkflowModuleId(),
+                context.getStartEventId(),
+                nameTheBpmsHolds,
+                whereTheNameIsKept(processService, context),
+                processService.getWorkflowAggregateClass().getName(),
+                describeOrigin(context)));
+
+  }
+
+  /**
+   * Whether the variable with the id holds the id of the workflow which called this one. The
+   * adapter named the caller, so this needs no guess. It holds as well where an aggregate of the
+   * started process happens to have the same id.
+   * <p>
+   * A process which works on the aggregate of its caller goes by the caller's id, so there the
+   * id is right. A business key is no inherited variable. Somebody modelled it, so it counts as
+   * a name.
+   */
+  private static <A> boolean isTheIdOfTheCaller(
+      final MigrationProcessService<A> processService,
+      final BpmsInitiatedStartContext context,
+      final IdsOfOtherWorkflows otherWorkflows) {
+
+    final var caller = context.getCallingWorkflow();
+    if ((caller == null) || (caller.workflowAggregateId() == null) || hasABusinessKey(context)) {
+      return false;
+    }
+    final var held = nameTheBpmsHolds(processService, context);
+    if (!caller.workflowAggregateId().equals(held) || !otherWorkflows
+        .worksOnAnotherAggregate(caller.bpmnProcessId())) {
+      return false;
+    }
+    reportTheIgnoredId(processService, context, held);
+    return true;
+
+  }
+
+  private static boolean hasABusinessKey(
+      final BpmsInitiatedStartContext context) {
+
+    return (context.getBusinessKey() != null) && !context.getBusinessKey().isBlank();
+
+  }
+
+  private static void reportTheIgnoredId(
+      final MigrationProcessService<?> processService,
+      final BpmsInitiatedStartContext context,
+      final String idOfTheCaller) {
+
+    log
+        .debug(
+            "The started workflow of BPMN process '{}' (workflow module '{}', start event '{}') carries the id "
+                + "'{}' of the workflow which called it - it has a workflow aggregate of its own, so that id is "
+                + "ignored",
+            processService.getBpmnProcessId(),
+            processService.getWorkflowModuleId(),
+            context.getStartEventId(),
+            idOfTheCaller);
 
   }
 

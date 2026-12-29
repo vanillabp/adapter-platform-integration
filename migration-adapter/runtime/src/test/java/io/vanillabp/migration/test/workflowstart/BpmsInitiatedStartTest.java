@@ -25,6 +25,7 @@ import io.vanillabp.integration.adapter.spi.MigratableProcessService;
 import io.vanillabp.integration.adapter.spi.WorkflowAwareness;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartContext;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartSpec;
+import io.vanillabp.integration.adapter.spi.workflowstart.CallingWorkflow;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -1187,6 +1188,170 @@ public class BpmsInitiatedStartTest {
     assertTrue(
         exception.getMessage().contains("as 'nothing-carries-this' (the process variable 'id')"),
         exception.getMessage());
+
+  }
+
+  /** The caller's process, which works on another workflow aggregate. */
+  private static final String CALLER_PROCESS = "CallerProcess";
+
+  /** The start of the called process, with the caller's id handed over as a variable. */
+  private BpmsInitiatedStartContext calledWithTheIdOfItsCaller(
+      final String idOfTheCaller,
+      final CallingWorkflow caller) {
+
+    final var plain = context(BpmsStartTrigger.Kind.NONE, NONE_EVENT, Map.of("id", idOfTheCaller, "region", "north"));
+    return new BpmsInitiatedStartContext() {
+
+      @Override
+      public String getStartEventId() {
+        return plain.getStartEventId();
+      }
+
+      @Override
+      public BpmsStartTrigger.Kind getKind() {
+        return plain.getKind();
+      }
+
+      @Override
+      public Map<String, Object> getVariables() {
+        return plain.getVariables();
+      }
+
+      @Override
+      public CallingWorkflow getCallingWorkflow() {
+        return caller;
+      }
+
+    };
+
+  }
+
+  /**
+   * The called process builds its aggregate with {@link SignalService}, and the caller has a
+   * workflow service of its own with numbers as ids.
+   */
+  private WorkflowTaskRegistry aCallerAndACalledProcess(
+      final InMemoryPersistence<Aggregate> ofTheCalled,
+      final InMemoryPersistence<GeneratedIdAggregate> ofTheCaller) {
+
+    final var testee = registry(new TransactionRunnerStub());
+    testee
+        .registerWorkflowService(
+            MODULE, PROCESS, SignalService.class, SignalService::new, type -> null, processService(
+                ofTheCalled, Aggregate.class));
+    testee
+        .registerWorkflowService(
+            MODULE, CALLER_PROCESS, SimpleService.class, SimpleService::new, type -> null, processService(
+                ofTheCaller, GeneratedIdAggregate.class));
+    return testee;
+
+  }
+
+  @Test
+  @DisplayName("The id of a caller with another aggregate is ignored, also if the adapter does not name the caller")
+  public void theIdOfTheCallerIsIgnored() {
+
+    final var ofTheCalled = stringIdPersistence();
+    final var ofTheCaller = generatedIdPersistence();
+    final var idOfTheCaller = String.valueOf(ofTheCaller.save(new GeneratedIdAggregate()).getId());
+
+    final var result = aCallerAndACalledProcess(ofTheCalled, ofTheCaller)
+        .startWorkflowByBpms(MODULE, PROCESS, calledWithTheIdOfItsCaller(idOfTheCaller, null));
+
+    assertTrue(result.created());
+    assertEquals("signal-north", result.workflowAggregateId());
+    // the adapter writes this back, so the inherited id is gone from the called workflow
+    assertEquals("signal-north", result.variables().get("id"));
+
+  }
+
+  @Test
+  @DisplayName("Where the adapter names the caller, its id is ignored even if an aggregate of the called process has it")
+  public void theIdOfTheCallerIsIgnoredAlthoughAnAggregateHasIt() {
+
+    final var ofTheCalled = stringIdPersistence();
+    final var ofTheCaller = generatedIdPersistence();
+    final var idOfTheCaller = String.valueOf(ofTheCaller.save(new GeneratedIdAggregate()).getId());
+    final var unrelated = new Aggregate();
+    unrelated.setId(idOfTheCaller);
+    ofTheCalled.save(unrelated);
+
+    final var result = aCallerAndACalledProcess(ofTheCalled, ofTheCaller)
+        .startWorkflowByBpms(
+            MODULE,
+            PROCESS,
+            calledWithTheIdOfItsCaller(idOfTheCaller, new CallingWorkflow(CALLER_PROCESS, idOfTheCaller)));
+
+    assertTrue(result.created());
+    assertEquals("signal-north", result.workflowAggregateId());
+
+  }
+
+  @Test
+  @DisplayName("An id the call activity chose is no inherited id, so it names the called workflow")
+  public void anIdTheCallActivityChoseCounts() {
+
+    final var ofTheCalled = stringIdPersistence();
+    final var prepared = new Aggregate();
+    prepared.setId("prepared-by-the-caller");
+    ofTheCalled.save(prepared);
+
+    final var result = aCallerAndACalledProcess(ofTheCalled, generatedIdPersistence())
+        .startWorkflowByBpms(
+            MODULE,
+            PROCESS,
+            calledWithTheIdOfItsCaller("prepared-by-the-caller", new CallingWorkflow(CALLER_PROCESS, "1")));
+
+    assertFalse(result.created());
+    assertEquals("prepared-by-the-caller", result.workflowAggregateId());
+
+  }
+
+  @Test
+  @DisplayName("A caller on the same aggregate shares its id with the called process")
+  public void aCallerOnTheSameAggregateSharesItsId() {
+
+    final var ofTheCalled = stringIdPersistence();
+    final var shared = new Aggregate();
+    shared.setId("shared");
+    ofTheCalled.save(shared);
+
+    final var result = aCallerAndACalledProcess(ofTheCalled, generatedIdPersistence())
+        .startWorkflowByBpms(
+            MODULE,
+            PROCESS,
+            calledWithTheIdOfItsCaller("shared", new CallingWorkflow(PROCESS, "shared")));
+
+    assertFalse(result.created());
+    assertEquals("shared", result.workflowAggregateId());
+
+  }
+
+  @Test
+  @DisplayName("A persistence which cannot say whether it has the id leaves the refusal as it was")
+  public void aPersistenceWhichCannotAnswer() {
+
+    final var ofTheCaller = new InMemoryPersistence<>(
+        GeneratedIdAggregate.class, Long.class, GeneratedIdAggregate::getId, (
+            aggregate,
+            id) -> {
+        }) {
+
+      @Override
+      public GeneratedIdAggregate loadById(
+          final Object aggregateId) {
+
+        throw new IllegalStateException("the database is away");
+
+      }
+
+    };
+
+    final var refusal = assertThrows(
+        IllegalStateException.class,
+        () -> aCallerAndACalledProcess(stringIdPersistence(), ofTheCaller)
+            .startWorkflowByBpms(MODULE, PROCESS, calledWithTheIdOfItsCaller("1", null)));
+    assertTrue(refusal.getMessage().contains("as '1' (the process variable 'id')"), refusal.getMessage());
 
   }
 
