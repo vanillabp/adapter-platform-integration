@@ -1,0 +1,26 @@
+vanillabp:
+  prioritized-adapters:
+    - test
+    - e1
+    - d1
+  adapters:
+    test:
+      type: dummy
+      connection: read-here
+    e1:
+      type: engine
+      job-executor:
+        lock-time: 5
+    d1:
+      type: derived
+      job-executor:
+        lock-time: 5
+  workflow-modules:
+    test-module:
+      adapters:
+        test:
+          resources-location: classpath:test-module/processes/dummy
+        e1:
+          resources-location: classpath:test-module/processes/dummy
+        d1:
+          resources-location: classpath:test-module/processes/dummy

@@ -7,7 +7,9 @@ import java.util.stream.Collectors;
 
 import org.eclipse.microprofile.config.ConfigProvider;
 
+import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
+import io.quarkus.arc.deployment.UnremovableBeanBuildItem;
 import io.quarkus.deployment.Capabilities;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
@@ -16,11 +18,13 @@ import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.ObjectSubstitutionBuildItem;
 import io.quarkus.deployment.builditem.StaticInitConfigBuilderBuildItem;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.adapter.spi.AdapterConfigurationKeys;
 import io.vanillabp.integration.adapter.spi.MigratableProcessService;
 import io.vanillabp.integration.deployment.processservice.VanillaBpMigratableProcessServiceBuildItem;
 import io.vanillabp.integration.deployment.workflowmodule.VanillaBpWorkflowModulesBuildItem;
 import io.vanillabp.integration.deployment.workflowmodule.WorkflowModuleSpecificConfigBuilderBuildItem;
 import io.vanillabp.integration.extension.spi.settings.VanillaBpSettings;
+import io.vanillabp.integration.runtime.config.KeysBelowAdapterIdsCheck;
 import io.vanillabp.integration.runtime.config.MigrationAdapterPropertiesRecorder;
 import io.vanillabp.integration.runtime.config.UnknownKeysAreCheckedAtRuntimeInit;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -108,6 +112,36 @@ public class ConfigBuildStepProcessor {
   StaticInitConfigBuilderBuildItem checkUnknownKeysAtRuntimeInitOnly() {
 
     return new StaticInitConfigBuilderBuildItem(UnknownKeysAreCheckedAtRuntimeInit.class);
+
+  }
+
+  /**
+   * Registers the check for keys below an adapter id whose type does not read them. It runs
+   * when the application starts, because the ids and their types are runtime configuration.
+   *
+   * @return The bean with the check. Nothing injects it, the startup event drives it
+   */
+  @BuildStep
+  AdditionalBeanBuildItem checkKeysBelowAdapterIds() {
+
+    return AdditionalBeanBuildItem
+        .builder()
+        .addBeanClass(KeysBelowAdapterIdsCheck.class)
+        .setUnremovable()
+        .build();
+
+  }
+
+  /**
+   * Keeps the beans with which the adapters name the keys they read. No application injects
+   * them. {@link KeysBelowAdapterIdsCheck} looks them up, so ArC would remove them as unused.
+   *
+   * @return The unremovable-bean build item
+   */
+  @BuildStep
+  UnremovableBeanBuildItem keepTheKeysOfTheAdapters() {
+
+    return UnremovableBeanBuildItem.beanTypes(AdapterConfigurationKeys.class);
 
   }
 

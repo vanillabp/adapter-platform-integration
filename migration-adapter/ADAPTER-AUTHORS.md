@@ -1406,18 +1406,48 @@ runtime module. Three things about it will cost you a day if you learn them the 
   injection no longer ends the start on correct keys. Reading the mapping is still the safer way,
   because nothing then depends on that rule.
 
-In an application with two adapters, the mappings of both together decide what is known. So a key
-of one adapter below the id of the other adapter passes the check. Your adapter has to refuse it
-itself, at startup: for every id whose type is not yours, look at your overlay's sections at all
-four levels, and end the start where one of them sets a key. The type of an id comes from the
-platform, through `MigrationAdapterProperties.adapterTypes()`, never from your overlay.
-
 ### On both platforms
 
 The platform's core properties always decide which adapter ids exist. Use your overlay maps only to
 look up an id you already know. Never iterate them to find ids. Overrides by environment variables
 can create map entries which no configuration ever declared. And an id which exists only in an
 overlay is invisible to the platform's validation.
+
+### Naming the keys you read
+
+In an application with several adapters, the bindings of all of them together decide which keys are
+known. So your binding also accepts your keys below the id of another adapter type, where nothing
+reads them. The platform finds such a key, because it knows the type of every id. It needs to know
+which keys your type reads.
+
+Publish one bean of type `AdapterConfigurationKeys`, a `@Bean` method on Spring Boot and a
+`@Produces @Singleton` method on Quarkus. The same content serves both:
+
+```java
+AdapterConfigurationKeys.of(
+    "mybpms",
+    Stream
+        .of(
+            AdapterConfigurationKeys.atTheAdapter("rest-address", "plugins.*.properties.**"),
+            AdapterConfigurationKeys.atAWorkflowModule("tenant-id"),
+            AdapterConfigurationKeys.atEveryLevel("job-timeout"))
+        .flatMap(List::stream)
+        .toList());
+```
+
+- Name every key at every level where you read it, also a key which other adapters read. If you
+  forget `tenant-id` and another adapter names it, the start ends on a key which is right.
+- Leave out the keys of the platform, such as `type` or `resources-location`.
+- `*` stands for one step of any name, `**` at the end for anything below. A list is named without
+  an index. Case, dashes and underscores do not matter.
+- Several beans for one type are added up. So an add-on names its keys in a bean of its own.
+- The bean must not depend on `MigrationAdapterProperties` or on your BPMS. It is read before
+  anything is deployed.
+
+The start then ends for a key which another type names and yours does not, and the message names the
+id, its type and the key. You need no such check of your own. The check for unknown keys stays as it
+is: it finds the keys nobody binds, so your binding still has to cover every key. Without the bean,
+your adapter works as before and nothing below its ids is checked for you.
 
 ### Keys which hold a time
 
@@ -1588,7 +1618,8 @@ adapter writes every one of them down in a `GAPS.md`.
 1. One `MigratableProcessService` and one `AdapterDeploymentService` per configured adapter id. Two
    ids of your type are refused at boot where nothing tells them apart. Configuration lives under
    `vanillabp.adapters.<id>.*`. It is validated at startup, with messages which name the keys to add.
-   An application without configuration still starts.
+   An application without configuration still starts. One `AdapterConfigurationKeys` bean names the
+   keys your type reads.
 2. The pipeline in order: `readBpmn`, then `prepareBpmn` (which rewrites once per file), then
    `wireBpmn` with the wiring calls, then `deployResources`, then `startWorkflowProcessing` and
    `stopWorkflowProcessing`. Every name-clash mode is either served or refused with a message. The

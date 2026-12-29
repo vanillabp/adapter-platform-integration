@@ -66,6 +66,35 @@ public class DummyAdapters {
 
   }
 
+  public static Consumer<BuildChainBuilder> adaptersOfTypes(
+      final String... types) {
+
+    return builder -> builder
+        .addBuildStep(
+            new BuildStep() { // no lambda possible because BuildSteps need to be final
+              @Override
+              public void execute(
+                  final BuildContext context) {
+                for (final var type : types) {
+                  final var feature = "vanillabp-"
+                      + type;
+                  context.produce(new FeatureBuildItem(feature));
+                  context.produce(new CapabilityBuildItem("io.vanillabp.adapter."
+                      + type, feature));
+                  context.produce(VanillaBpMigratableProcessServiceBuildItem
+                      .builder()
+                      .adapterType(type)
+                      .build());
+                }
+              }
+            })
+        .produces(VanillaBpMigratableProcessServiceBuildItem.class)
+        .produces(CapabilityBuildItem.class)
+        .produces(FeatureBuildItem.class)
+        .build();
+
+  }
+
   public static Consumer<BuildChainBuilder> onwCorruptAdapter() {
 
     return builder -> builder

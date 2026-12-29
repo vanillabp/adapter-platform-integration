@@ -31,9 +31,11 @@ import org.springframework.core.env.Environment;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.StringUtils;
 
+import io.vanillabp.integration.adapter.migration.config.KeysBelowAdapterIds;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import io.vanillabp.integration.adapter.migration.config.ReadableKeys;
 import io.vanillabp.integration.adapter.migration.config.UnreadKeys;
+import io.vanillabp.integration.adapter.spi.AdapterConfigurationKeys;
 
 /**
  * Ends the start for every key below <code>vanillabp</code> which no binding took over, see
@@ -66,6 +68,9 @@ import io.vanillabp.integration.adapter.migration.config.UnreadKeys;
  * <p>
  * See decision 148 in the repository's DECISIONS.md for why a key nobody
  * reads ends the start.
+ * <p>
+ * A class of one adapter also takes a key over below the id of another adapter, where the key
+ * does nothing. {@link KeysBelowAdapterIds} finds such a key, right after this check.
  */
 public final class UnreadKeysCheck implements ConfigurationPropertiesBindHandlerAdvisor, SmartInitializingSingleton {
 
@@ -135,6 +140,45 @@ public final class UnreadKeysCheck implements ConfigurationPropertiesBindHandler
         .ifPresent(refusal -> {
           throw refusal;
         });
+
+    // afterwards, because a key which nobody reads at all is the simpler finding. What is left
+    // was taken over by a class, but maybe by the class of another adapter
+    KeysBelowAdapterIds
+        .refusal(
+            beanFactory
+                .getBean(MigrationAdapterProperties.class)
+                .adapterTypes(),
+            beanFactory
+                .getBeanProvider(AdapterConfigurationKeys.class)
+                .stream()
+                .toList(),
+            everyKey())
+        .ifPresent(refusal -> {
+          throw refusal;
+        });
+
+  }
+
+  /**
+   * Every key below <code>vanillabp</code> of every property source. A key written in two
+   * sources counts once, with the origin of the stronger source.
+   */
+  private List<KeysBelowAdapterIds.WrittenKey> everyKey() {
+
+    final var found = new LinkedHashMap<ConfigurationPropertyName, KeysBelowAdapterIds.WrittenKey>();
+    for (final var source : ConfigurationPropertySources.get(environment)) {
+      if (!(source instanceof IterableConfigurationPropertySource iterable)) {
+        continue;
+      }
+      for (final var name : iterable) {
+        if (ROOT.isAncestorOf(name) && !found.containsKey(name)) {
+          final var printed = printed(name);
+          found.put(name, new KeysBelowAdapterIds.WrittenKey(
+              printed, steps(name), () -> originOf(iterable.getConfigurationProperty(name), printed)));
+        }
+      }
+    }
+    return List.copyOf(found.values());
 
   }
 

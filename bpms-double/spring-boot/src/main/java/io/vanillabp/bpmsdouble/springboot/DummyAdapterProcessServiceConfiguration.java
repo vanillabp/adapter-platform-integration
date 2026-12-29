@@ -2,9 +2,11 @@ package io.vanillabp.bpmsdouble.springboot;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 import io.vanillabp.bpmsdouble.DummyAdapter;
+import io.vanillabp.integration.adapter.spi.AdapterConfigurationKeys;
 
 /**
  * Wires the double's process-service and deployment-service beans. There is ONE element
@@ -38,5 +40,18 @@ public class DummyAdapterProcessServiceConfiguration {
    * See {@link DummyAdapter#PROPERTY_READ_AGGREGATE_IN_PHASE_TWO}.
    */
   public static final String PROPERTY_READ_AGGREGATE_IN_PHASE_TWO = DummyAdapter.PROPERTY_READ_AGGREGATE_IN_PHASE_TWO;
+
+  /**
+   * Names the one key the double reads below its adapter ids, as every adapter does. The
+   * platform uses it to find a key which stands below the id of another adapter type.
+   *
+   * @return The keys of the double
+   */
+  @Bean
+  public static AdapterConfigurationKeys dummyAdapterConfigurationKeys() {
+
+    return AdapterConfigurationKeys.of(DummyAdapter.ADAPTER_TYPE, AdapterConfigurationKeys.atEveryLevel("test"));
+
+  }
 
 }

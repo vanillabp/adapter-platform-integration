@@ -9,6 +9,7 @@ import io.vanillabp.bpmsdouble.DummyHealthSource;
 import io.vanillabp.bpmsdouble.DummyProcessVersionSource;
 import io.vanillabp.bpmsdouble.DummyTaskWiringSource;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.adapter.spi.AdapterConfigurationKeys;
 import io.vanillabp.integration.adapter.spi.AdapterDeploymentService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Any;
@@ -109,6 +110,21 @@ public class DummyDeploymentServiceProducer {
                         bpmsInitiatedStartInvoker,
                         suspendedWorkflowReporter), taskWiringSource::stream, bpmsInitiatedStartSource::stream, processVersionSource::stream, healthSource::stream))
         .toList();
+
+  }
+
+  /**
+   * Names the one key the double reads below its adapter ids, as every adapter does. The
+   * platform uses it to find a key which stands below the id of another adapter type.
+   *
+   * @return The keys of the double
+   */
+  @Produces
+  @Singleton
+  public AdapterConfigurationKeys dummyAdapterConfigurationKeys() {
+
+    return AdapterConfigurationKeys
+        .of(DummyProcessServiceProducer.ADAPTER_TYPE, AdapterConfigurationKeys.atEveryLevel("test"));
 
   }
 

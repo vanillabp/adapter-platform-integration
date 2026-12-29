@@ -328,7 +328,16 @@ public final class UnreadKeys {
                        String level) {
   }
 
-  private static boolean readsTheRest(
+  /**
+   * Whether some part reads a value at the end of the given steps.
+   *
+   * @param position The position the steps before <code>index</code> reached
+   * @param rest The steps of the key
+   * @param index The first step which is not matched yet
+   * @return <code>true</code> where the steps lead to a value or into a section which is read
+   *         as a whole
+   */
+  static boolean readsTheRest(
       final Position position,
       final List<String> rest,
       final int index) {
