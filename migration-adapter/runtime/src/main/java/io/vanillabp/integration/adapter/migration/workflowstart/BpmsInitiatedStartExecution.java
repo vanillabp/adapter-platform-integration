@@ -249,11 +249,11 @@ public final class BpmsInitiatedStartExecution {
       if (named != null) {
         return named;
       }
-      if ((context.getCallingWorkflow() != null) || hasABusinessKey(context) || !otherWorkflows
+      if (hasACallerWithAnId(context) || hasABusinessKey(context) || !otherWorkflows
           .isTheIdOfAnotherWorkflow(nameTheBpmsHolds)) {
         throw theRefusalOfAnUnknownName(processService, context, nameTheBpmsHolds);
       }
-      // the adapter did not say who called this instance. The id is the one of another workflow
+      // the adapter did not name the id of the caller. The id is the one of another workflow
       // of this application, so most likely a call activity brought it here. With numbers as ids
       // it may be so by chance, and only a person can tell
       reportTheGuess(processService, context, nameTheBpmsHolds);
@@ -427,6 +427,19 @@ public final class BpmsInitiatedStartExecution {
 
   }
 
+  /**
+   * Whether the adapter named the caller's id. It may name a caller which has none, because
+   * VanillaBP does not run it. Such a caller may still hand over the id of the workflow which
+   * called it, so nothing is known then.
+   */
+  private static boolean hasACallerWithAnId(
+      final BpmsInitiatedStartContext context) {
+
+    final var caller = context.getCallingWorkflow();
+    return (caller != null) && (caller.workflowAggregateId() != null);
+
+  }
+
   private static boolean hasABusinessKey(
       final BpmsInitiatedStartContext context) {
 
@@ -452,7 +465,7 @@ public final class BpmsInitiatedStartExecution {
   }
 
   /**
-   * Says that an id was taken for the one of a caller nobody named. It is a WARN, because the
+   * Says that an id was taken for the one of a caller, although the adapter named no such id. It is a WARN, because the
    * start would have been refused if the core had not found that id elsewhere.
    */
   private static void reportTheGuess(

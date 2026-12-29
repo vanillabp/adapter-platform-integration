@@ -1297,6 +1297,24 @@ public class BpmsInitiatedStartTest {
   }
 
   @Test
+  @DisplayName("A caller VanillaBP does not run may hand on the id of the workflow which called it, and it is ignored")
+  public void theIdComesThroughAProcessWithoutAnAggregate() {
+
+    final var ofTheCaller = generatedIdPersistence();
+    final var idOfTheFirstWorkflow = String.valueOf(ofTheCaller.save(new GeneratedIdAggregate()).getId());
+
+    final var result = aCallerAndACalledProcess(stringIdPersistence(), ofTheCaller)
+        .startWorkflowByBpms(
+            MODULE,
+            PROCESS,
+            calledWithTheIdOfItsCaller(idOfTheFirstWorkflow, new CallingWorkflow("ForeignProcess", null)));
+
+    assertTrue(result.created());
+    assertEquals("signal-north", result.workflowAggregateId());
+
+  }
+
+  @Test
   @DisplayName("Where the adapter names a caller with another id, an id nothing in the called process has is refused")
   public void anIdOfNeitherTheCallerNorTheCalledIsRefused() {
 

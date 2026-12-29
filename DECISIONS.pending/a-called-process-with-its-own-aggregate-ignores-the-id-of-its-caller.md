@@ -17,7 +17,7 @@ two cases:
 - The adapter names the calling workflow with `BpmsInitiatedStartContext#getCallingWorkflow()`, the
   value of the variable is that workflow's id, and the two processes work on different aggregates.
   This holds even if an aggregate of the called process has the same id by chance.
-- The adapter does not name it, no aggregate of the called process has the id, and an aggregate of
+- The adapter names no id of a caller, no aggregate of the called process has the id, and an aggregate of
   another workflow service of this application has it. This is a guess, so a WARN names the id and what
   was made of it.
 
@@ -37,8 +37,9 @@ id away from the called process in the deployed model.
 
 The guess of the second case can be wrong as well. Somebody starts the process past VanillaBP under a
 number which nothing in the called process has, and an unrelated aggregate has that number. Before, such
-a start was refused. Now the application builds an aggregate, and only the WARN shows it. An adapter which
-names the caller switches the guess off for every called instance.
+a start was refused. Now the application builds an aggregate, and only the WARN shows it. Where the
+adapter names the id of the caller, the core does not guess. A caller without an id does not switch the
+guess off: a process which VanillaBP does not run may hand over the id of the workflow which called it.
 
 **On the way up, only the adapter can protect the id of the caller.** The BPMS copies the variables
 without a job or a listener of the caller, so the core hears nothing of it. An adapter whose BPMS copies
