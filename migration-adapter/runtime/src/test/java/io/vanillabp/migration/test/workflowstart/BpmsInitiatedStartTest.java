@@ -1266,6 +1266,57 @@ public class BpmsInitiatedStartTest {
   }
 
   @Test
+  @DisplayName("An id taken for the one of a caller nobody named is a guess, so a warning says what was made of it")
+  public void theGuessIsSaidAloud() {
+
+    final var ofTheCaller = generatedIdPersistence();
+    final var idOfTheCaller = String.valueOf(ofTheCaller.save(new GeneratedIdAggregate()).getId());
+    final var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
+        .getLogger(
+            io.vanillabp.integration.adapter.migration.workflowstart.BpmsInitiatedStartExecution.class);
+    final var lines = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+    lines.start();
+    logger.addAppender(lines);
+    try {
+      aCallerAndACalledProcess(stringIdPersistence(), ofTheCaller)
+          .startWorkflowByBpms(MODULE, PROCESS, calledWithTheIdOfItsCaller(idOfTheCaller, null));
+    } finally {
+      logger.detachAppender(lines);
+    }
+
+    final var warnings = lines.list
+        .stream()
+        .filter(line -> line.getLevel() == ch.qos.logback.classic.Level.WARN)
+        .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+        .toList();
+    assertEquals(1, warnings.size(), warnings.toString());
+    assertTrue(
+        warnings.getFirst().contains("started with the id '%s' (the process variable 'id')".formatted(idOfTheCaller)),
+        warnings.getFirst());
+
+  }
+
+  @Test
+  @DisplayName("Where the adapter names a caller with another id, an id nothing in the called process has is refused")
+  public void anIdOfNeitherTheCallerNorTheCalledIsRefused() {
+
+    final var ofTheCaller = generatedIdPersistence();
+    final var idOfAnotherWorkflow = String.valueOf(ofTheCaller.save(new GeneratedIdAggregate()).getId());
+    final var testee = aCallerAndACalledProcess(stringIdPersistence(), ofTheCaller);
+
+    final var exception = assertThrows(
+        IllegalStateException.class,
+        () -> testee
+            .startWorkflowByBpms(
+                MODULE,
+                PROCESS,
+                calledWithTheIdOfItsCaller(idOfAnotherWorkflow, new CallingWorkflow(CALLER_PROCESS, "another"))));
+
+    assertTrue(exception.getMessage().contains("as '%s'".formatted(idOfAnotherWorkflow)), exception.getMessage());
+
+  }
+
+  @Test
   @DisplayName("Where the adapter names the caller, its id is ignored even if an aggregate of the called process has it")
   public void theIdOfTheCallerIsIgnoredAlthoughAnAggregateHasIt() {
 

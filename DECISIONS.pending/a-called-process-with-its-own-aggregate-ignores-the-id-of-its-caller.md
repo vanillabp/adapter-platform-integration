@@ -18,7 +18,8 @@ two cases:
   value of the variable is that workflow's id, and the two processes work on different aggregates.
   This holds even if an aggregate of the called process has the same id by chance.
 - The adapter does not name it, no aggregate of the called process has the id, and an aggregate of
-  another workflow service of this application has it.
+  another workflow service of this application has it. This is a guess, so a WARN names the id and what
+  was made of it.
 
 The start then counts as an unnamed one, and the application builds the aggregate. The adapter writes
 the new id over the inherited one, as for every unnamed start. Every other name which no aggregate has
@@ -33,6 +34,11 @@ caller's id can be the id of an unrelated aggregate of the called process. The c
 from a start through `ProcessService`. The called workflow would run on the wrong aggregate, and no
 message says so. So an adapter which can name the caller has to, and one which cannot has to keep the
 id away from the called process in the deployed model.
+
+The guess of the second case can be wrong as well. Somebody starts the process past VanillaBP under a
+number which nothing in the called process has, and an unrelated aggregate has that number. Before, such
+a start was refused. Now the application builds an aggregate, and only the WARN shows it. An adapter which
+names the caller switches the guess off for every called instance.
 
 **On the way up, only the adapter can protect the id of the caller.** The BPMS copies the variables
 without a job or a listener of the caller, so the core hears nothing of it. An adapter whose BPMS copies

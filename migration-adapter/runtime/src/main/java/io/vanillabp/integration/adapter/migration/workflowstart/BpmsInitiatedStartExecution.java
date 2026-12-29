@@ -249,12 +249,14 @@ public final class BpmsInitiatedStartExecution {
       if (named != null) {
         return named;
       }
-      if (hasABusinessKey(context) || !otherWorkflows.isTheIdOfAnotherWorkflow(nameTheBpmsHolds)) {
+      if ((context.getCallingWorkflow() != null) || hasABusinessKey(context) || !otherWorkflows
+          .isTheIdOfAnotherWorkflow(nameTheBpmsHolds)) {
         throw theRefusalOfAnUnknownName(processService, context, nameTheBpmsHolds);
       }
-      // the BPMS did not say who called this instance. But the id is the one of another
-      // workflow of this application, and only a call activity brings it here
-      reportTheIgnoredId(processService, context, nameTheBpmsHolds);
+      // the adapter did not say who called this instance. The id is the one of another workflow
+      // of this application, so most likely a call activity brought it here. With numbers as ids
+      // it may be so by chance, and only a person can tell
+      reportTheGuess(processService, context, nameTheBpmsHolds);
     }
     if (handler == null) {
       throw new RefusedStart(refusalWithoutAMethod);
@@ -446,6 +448,34 @@ public final class BpmsInitiatedStartExecution {
             processService.getWorkflowModuleId(),
             context.getStartEventId(),
             idOfTheCaller);
+
+  }
+
+  /**
+   * Says that an id was taken for the one of a caller nobody named. It is a WARN, because the
+   * start would have been refused if the core had not found that id elsewhere.
+   */
+  private static void reportTheGuess(
+      final MigrationProcessService<?> processService,
+      final BpmsInitiatedStartContext context,
+      final String ignoredId) {
+
+    log
+        .warn(
+            "A workflow of BPMN process '{}' (workflow module '{}', start event '{}') started with the id '{}' ({}). No "
+                + "workflow aggregate of class '{}' has that id, but one of another workflow service of this "
+                + "application has. So VanillaBP takes it for the id of a workflow which called this one, ignores it "
+                + "and asks the @WorkflowStartedByBpms method for the workflow aggregate. If no call activity started "
+                + "this workflow, somebody started it under an id which nothing has, and it now runs on a new "
+                + "workflow aggregate{}. To avoid the question, let the call activity hand over only the variables "
+                + "the called process needs, without the id.",
+            processService.getBpmnProcessId(),
+            processService.getWorkflowModuleId(),
+            context.getStartEventId(),
+            ignoredId,
+            whereTheNameIsKept(processService, context),
+            processService.getWorkflowAggregateClass().getName(),
+            describeOrigin(context));
 
   }
 
