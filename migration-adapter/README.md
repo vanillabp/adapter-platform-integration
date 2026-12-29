@@ -1383,6 +1383,12 @@ A text in any other form is refused, and the message shows a text the type does 
 constant name which the model invented is refused too, and the message names the constants the
 enum has. A handler which read such a name would act on a value nobody declared.
 
+An `Optional` is no type of its own on this way. It is shared as its content, at every depth, and an
+empty one as `null`. `OptionalInt`, `OptionalLong` and `OptionalDouble` do the same. So the checks of a
+model judge the content as well: an `Optional<LocalDate>` is a date to them, and an `Optional` of an
+object is a structure whose members they walk. Only an attribute counts. A `@TaskParam` is declared
+as the type itself. `AnOptionalIsSharedAsItsContentTest` holds it on both platforms.
+
 **That list is a selection, not a promise about the JDK.** It holds what a workflow aggregate
 carries often enough to be worth carrying. A type missing from it is a type nobody has needed yet,
 not a type which is ruled out. If you miss one, open an issue, and we add it with the text it
