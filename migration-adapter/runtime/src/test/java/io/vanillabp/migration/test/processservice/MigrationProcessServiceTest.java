@@ -716,6 +716,43 @@ public class MigrationProcessServiceTest {
   }
 
   @Test
+  @DisplayName("A start the core refused is permanent, and the adapter is not asked")
+  public void aStartTheCoreRefusedIsPermanent() {
+
+    when(processService.getAdapterId()).thenReturn("test-adapter");
+    // an engine wraps what its listener threw
+    final var wrapped = new IllegalStateException(
+        "the engine rolled back", new RuntimeException(new io.vanillabp.integration.adapter.migration.workflowstart.RefusedStart(
+            "nobody builds the aggregate")));
+    org.mockito.Mockito
+        .lenient()
+        .when(processService.phaseOperations())
+        .thenReturn(
+            io.vanillabp.migration.test.TestPhaseOperations
+                .failingInPhaseTwo(PhaseOperation.START_WORKFLOW, wrapped));
+
+    final var testee = MigrationProcessService
+        .forBpmnProcess("test-module", "TestProcess", Object.class)
+        .properties(createProperties())
+        .aggregatePersistence(aggregatePersistence)
+        .processServices(List
+            .of(processService))
+        .phaseTwoOutboxResolver(phaseTwoOutboxResolver)
+        .build();
+
+    final var failure = assertThrowsExactly(
+        io.vanillabp.integration.spi.PhaseTwoPermanentFailure.class,
+        () -> testee.executePhaseTwo(PhaseOperation.START_WORKFLOW, 42L, "test-adapter", Map.of(), false));
+
+    assertEquals(wrapped, failure.getCause());
+    assertTrue(failure.getMessage().contains("VanillaBP itself refused to start a workflow"), failure.getMessage());
+    org.mockito.Mockito
+        .verify(processService, org.mockito.Mockito.never())
+        .isPhaseTwoFailureRepeatable(org.mockito.ArgumentMatchers.any());
+
+  }
+
+  @Test
   @DisplayName("A phase-two failure worth repeating travels unchanged - the store retries it")
   public void repeatablePhaseTwoFailuresTravelUnchanged() {
 

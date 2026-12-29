@@ -1383,6 +1383,18 @@ A text in any other form is refused, and the message shows a text the type does 
 constant name which the model invented is refused too, and the message names the constants the
 enum has. A handler which read such a name would act on a value nobody declared.
 
+A point in time has one form more, and only on the way back. FEEL writes the zone region and no offset,
+`2026-09-26T08:12:21.785@GMT`, where an expression of Camunda 7 writes an ISO text. `Instant`, `Date`,
+`OffsetDateTime` and `ZonedDateTime` read both, so one handler serves both engines. A local time which
+the clock change makes ambiguous is refused, and so is a text without any zone.
+`APointInTimeInTheFormOfFeelTest` holds the forms.
+
+An `Optional` is no type of its own on this way. It is shared as its content, at every depth, and an
+empty one as `null`. `OptionalInt`, `OptionalLong` and `OptionalDouble` do the same. So the checks of a
+model judge the content as well: an `Optional<LocalDate>` is a date to them, and an `Optional` of an
+object is a structure whose members they walk. Only an attribute counts. A `@TaskParam` is declared
+as the type itself. `AnOptionalIsSharedAsItsContentTest` holds it on both platforms.
+
 **That list is a selection, not a promise about the JDK.** It holds what a workflow aggregate
 carries often enough to be worth carrying. A type missing from it is a type nobody has needed yet,
 not a type which is ruled out. If you miss one, open an issue, and we add it with the text it
@@ -2384,6 +2396,18 @@ decision 145 in the repository's DECISIONS.md. `ABusyBpmsUsesNoAttemptsTest` hol
 store tests of both platforms hold theirs, and `ABusyBpmsCostsNoAttemptTest` holds the effect on an
 entry on both platforms.
 
+**A start the core refuses is blocked at once.** On an embedded engine a called process may start
+inside the dispatch of an operation. If the core refuses that start, the refusal ends the operation.
+Repeating it gives the same answer until somebody changes the model or the application. So the core
+throws a `RefusedStart`, looks for it among the causes of a failed dispatch, and blocks the entry after
+one attempt. It does not ask the adapter, because no adapter knows the refusals of the core. Four
+refusals carry the mark: no method builds the aggregate, a called process arrives without an id, the
+BPMS holds an id which no aggregate has, and nobody serves the process. A
+`@WorkflowStartedByBpms` method which throws or returns nothing does not carry it, because it may work
+on the next attempt. The entry keeps the reason, and the wiki page
+[Blocked outbox entries](https://github.com/vanillabp/adapter-platform-integration/wiki/Blocked-outbox-entries)
+says how to open it again. `PermanentPhaseTwoFailureTest` holds this on both platforms.
+
 **Several entries leave at the same time, and the workflow aggregate says on which thread.** Every
 store VanillaBP writes itself dispatches on `vanillabp.outbox.dispatch-threads` threads, four of
 them by default. `DispatchLanes` picks the thread for an entry from the workflow module, the BPMN
@@ -2984,6 +3008,7 @@ sequenceDiagram
 
   opt failure
     DP->>AD: isPhaseTwoFailureRepeatable(e)?
+    Note over RT: a start the core refused (RefusedStart in the causes) → BLOCKED after one attempt, the adapter is not asked
     Note over DP: true → retry with backoff · false → PhaseTwoPermanentFailure → BLOCKED after one attempt
     DP->>AD: kindOfPhaseTwoFailure(e)?
     Note over RT: COLLISION → the router repeats the dispatch at once, up to 4 times, in a new transaction each · the store hears only of the last failure
@@ -4225,6 +4250,22 @@ version read. `null` means that this adapter does not read the shape, and then n
 all (decision 38). The finding is a warning in the block which a start writes at its end. Nobody
 can change a held model any more, and a `null` item there may be what the application means.
 `TheMultiInstanceShapeOfAHeldVersionTest` holds every case.
+
+### An element a method names and never runs in
+
+A method may name a multi-instance element with `@MultiInstanceElement` which none of its tasks runs
+in. Its item never arrives, and the parameter is always `null`. `BpmnTaskSpec#multiInstanceElements`
+carries the whole chain of a task, for the deployed model and for the held versions.
+`MultiInstanceElementsNeverReached` compares it with what the methods name, once the whole module was
+read, and warns (decision 153). It never ends the start.
+
+One task in one version which the method serves is enough to make the element reachable. The check
+stays silent where an adapter does not report the chain, where a held version the method serves
+cannot be read, and where the element may belong to a calling process. The core does not see call
+activities. So it assumes a caller for a called process, and for a process at the top which has a
+second process at the top on the same aggregate next to it. In such a process it only reports an
+element which that process has itself. A process at the top which its own called process calls again
+is not covered by this rule. `AHandlerNamesAnElementItNeverRunsInTest` holds every case.
 
 ### A BPMN process nothing was deployed under
 

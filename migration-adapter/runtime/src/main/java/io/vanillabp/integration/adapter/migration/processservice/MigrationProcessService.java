@@ -2818,6 +2818,26 @@ public class MigrationProcessService<A> {
   }
 
   /**
+   * Where the workflow is, read from the delivery log alone
+   * ({@link io.vanillabp.integration.extension.spi.election.WorkflowElection#recordedLocationOfWorkflow}).
+   * The election cache is not asked. It is only a hint, and it would have to be probed.
+   *
+   * @param workflowAggregateId The ID of the workflow aggregate
+   * @return Where the workflow is, or <code>null</code> where no row names an adapter which is
+   *         configured for it
+   */
+  public io.vanillabp.integration.extension.spi.election.WorkflowLocation recordedLocationOfWorkflow(
+      final Object workflowAggregateId) {
+
+    final var recorded = deliveryRecords.workflowStartOf(workflowAggregateId);
+    return (recorded != null) && isAdapterOfThisWorkflow(recorded.adapterId())
+        ? new io.vanillabp.integration.extension.spi.election.WorkflowLocation(
+            recorded.adapterId(), recorded.workflowId())
+        : null;
+
+  }
+
+  /**
    * The BPMS' own id of the given workflow, as far as VanillaBP holds one. It is a hint
    * handed to an adapter, so that it can ask its engine by key instead of searching a read
    * model. It is also handed to an extension which asked where a workflow is, or which only
@@ -3385,7 +3405,8 @@ public class MigrationProcessService<A> {
    * A failure which repeating cannot fix blocks the entry right away. A conflict which the
    * adapter calls a collision is marked, so the router repeats it at once instead of
    * leaving it to the backoff of the outbox. A refusal of a busy BPMS is marked as well, so
-   * the store plans it again without counting an attempt.
+   * the store plans it again without counting an attempt. A start which the core itself refused
+   * is permanent, and the adapter is not asked about it.
    *
    * @param adapter The adapter executing the operation
    * @param operationDescription What was attempted, for the message
@@ -3399,6 +3420,15 @@ public class MigrationProcessService<A> {
     try {
       operation.run();
     } catch (final RuntimeException e) {
+      if (io.vanillabp.integration.adapter.migration.workflowstart.RefusedStart.isTheCauseOf(e)) {
+        throw new PhaseTwoPermanentFailure(
+            """
+                Phase two of %s failed at adapter '%s', because VanillaBP itself refused to start a \
+                workflow in it. Repeating it cannot help, so the outbox entry is blocked after this \
+                attempt. Look at the cause, change the model or the application as it says, and then \
+                plan the entry again or remove it."""
+                .formatted(operationDescription, adapter.getAdapterId()), e);
+      }
       if (adapter.isPhaseTwoFailureRepeatable(e)) {
         throw markedWithItsKind(adapter, operationDescription, e);
       }

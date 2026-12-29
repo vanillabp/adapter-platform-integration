@@ -181,4 +181,28 @@ public interface BpmsInitiatedStartContext {
 
   }
 
+  /**
+   * The workflow whose call activity started this instance.
+   * <p>
+   * Answer it if your BPMS can say it without a search which may lag behind. The core needs it
+   * where a called process has a workflow aggregate of its own, and the call activity hands the
+   * caller's variables over. Then the variable named after the id attribute may hold the
+   * CALLER's id. The core ignores such an id and asks the application for the aggregate of the
+   * called workflow.
+   * <p>
+   * Without this answer the core recognises an inherited id only if no aggregate of the called
+   * process has it, and another workflow service of this application has one. If both aggregates
+   * use numbers from one, an id of the caller can also be the id of an unrelated aggregate of the
+   * called process. Only this answer, or a call activity which does not hand the id over, tells
+   * the two apart.
+   *
+   * @return The calling workflow, or <code>null</code> if no call activity started this
+   *         instance, or if this adapter cannot say
+   */
+  default CallingWorkflow getCallingWorkflow() {
+
+    return null;
+
+  }
+
 }

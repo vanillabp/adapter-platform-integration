@@ -505,6 +505,40 @@ public class DerivedCancelationTest {
   }
 
   /**
+   * The election an extension uses inside a transaction. It reads the rows and asks no
+   * adapter, so it cannot wait for a BPMS.
+   */
+  @Test
+  @DisplayName("The election which never waits answers from the rows and asks no adapter")
+  public void theElectionWhichNeverWaitsAsksNoAdapter() throws IOException {
+
+    CancelConfiguration.AGGREGATES.clear();
+    CancelConfiguration.WORKFLOW_IDS_THE_ELECTION_PASSED.clear();
+    CancelWorkflowService.CANCELATIONS_WHICH_FAIL.set(0);
+
+    try (var testApp = buildTestApp(); var context = runTestApplication(testApp)) {
+
+      final var dummyAdapter = context.getBean("DummyAdapter_DeploymentService_test", DummyDeploymentService.class);
+      final var election = context
+          .getBean(io.vanillabp.integration.extension.spi.election.WorkflowElection.class);
+
+      storeAggregate("4720");
+      dummyAdapter.invokeTask(MODULE, PROCESS, delivery("awaitSignature", "4720", "task-20"));
+      final var located = election.recordedLocationOfWorkflow(MODULE, PROCESS, "4720").orElseThrow();
+      Assertions.assertEquals(ADAPTER, located.adapterId());
+      Assertions.assertEquals("workflow-of-4720", located.workflowId());
+
+      // no row for this one. The adapter would say that it holds the workflow, but it is not asked
+      storeAggregate("4721");
+      Assertions.assertTrue(election.recordedLocationOfWorkflow(MODULE, PROCESS, "4721").isEmpty());
+
+      Assertions.assertEquals(List.of(), CancelConfiguration.WORKFLOW_IDS_THE_ELECTION_PASSED);
+
+    }
+
+  }
+
+  /**
    * What an extension asks for, and what the election hands to the adapter on the way.
    * Both come from the same row which the delivery record wrote.
    */

@@ -84,6 +84,10 @@ import lombok.extern.slf4j.Slf4j;
  * <li>Enums become their {@link Enum#name()}. A value type of the JDK becomes the text
  * which {@link TextValueTypes} names for it. For most of them that is their own
  * {@code toString()}.</li>
+ * <li>An {@link Optional} is shared as its content, and an empty one like a <code>null</code>.
+ * The same holds for {@link java.util.OptionalInt}, {@link java.util.OptionalLong} and
+ * {@link java.util.OptionalDouble}. A getter which returns one is common Java, and its own text
+ * (<code>Optional[2027-03-04]</code>) is of no use to a model.</li>
  * <li>Collections and arrays become {@link List}s of converted elements. Maps become maps
  * whose keys are converted to strings.</li>
  * <li>Any other object becomes a {@link Map} of its shared attributes.</li>
@@ -383,7 +387,7 @@ public class AggregateSyncSupport implements WorkflowAggregateSync {
         final var path = prefix.isEmpty()
             ? property.name()
             : "%s.%s".formatted(prefix, property.name());
-        final var declaredType = property.getter().getReturnType();
+        final var declaredType = declaredTypeOf(property);
         if (travelsAsASingleValue(declaredType)) {
           values.add(new SharedValue(path, declaredType));
           continue;
@@ -640,7 +644,7 @@ public class AggregateSyncSupport implements WorkflowAggregateSync {
       if (index == (path.size() - 1)) {
         // the type the attribute DECLARES, not the element type for a further segment. A
         // model which reads this path reads the attribute itself
-        return new WalkResult(PathVerdict.aSharedValue(), property.get().getter().getReturnType());
+        return new WalkResult(PathVerdict.aSharedValue(), declaredTypeOf(property.get()));
       }
       final var next = typeBehind(property.get().getter().getGenericReturnType());
       if (next == null) {
@@ -695,17 +699,103 @@ public class AggregateSyncSupport implements WorkflowAggregateSync {
   }
 
   /**
+   * The type of the value which an attribute shares. That is the declared type, or the content
+   * of an {@link Optional}.
+   */
+  private static Class<?> declaredTypeOf(
+      final Property property) {
+
+    final var type = typeOfTheContent(property.getter().getGenericReturnType());
+    if (type instanceof Class<?> clazz) {
+      return clazz;
+    }
+    if ((type instanceof java.lang.reflect.ParameterizedType parameterized) && (parameterized
+        .getRawType() instanceof Class<?> raw)) {
+      return raw;
+    }
+    // a type variable, or an array of one. The getter still says what it returns, unless that
+    // is only the Optional around it
+    return Optional.class == property.getter().getReturnType()
+        ? Object.class
+        : property.getter().getReturnType();
+
+  }
+
+  /**
+   * The type of what is really shared: the content of an {@link Optional}, and every other type
+   * as it is. An Optional which does not say what it holds counts as an {@link Object}, so the
+   * walks stay silent about it.
+   *
+   * @param type A declared type
+   * @return The type to judge
+   */
+  private static java.lang.reflect.Type typeOfTheContent(
+      final java.lang.reflect.Type type) {
+
+    if (type == java.util.OptionalInt.class) {
+      return Integer.class;
+    }
+    if (type == java.util.OptionalLong.class) {
+      return Long.class;
+    }
+    if (type == java.util.OptionalDouble.class) {
+      return Double.class;
+    }
+    if (type == Optional.class) {
+      return Object.class;
+    }
+    return (type instanceof java.lang.reflect.ParameterizedType parameterized) && (parameterized
+        .getRawType() == Optional.class)
+            ? typeOfTheContent(parameterized.getActualTypeArguments()[0])
+            : type;
+
+  }
+
+  /**
+   * What an {@link Optional} holds, <code>null</code> for an empty one, and every other value as
+   * it is.
+   *
+   * @param value The value of an attribute, or an element of one
+   * @return The value to share
+   */
+  private static Object contentOf(
+      final Object value) {
+
+    if (value instanceof Optional<?> optional) {
+      return contentOf(optional.orElse(null));
+    }
+    if (value instanceof java.util.OptionalInt optional) {
+      return optional.isPresent()
+          ? optional.getAsInt()
+          : null;
+    }
+    if (value instanceof java.util.OptionalLong optional) {
+      return optional.isPresent()
+          ? optional.getAsLong()
+          : null;
+    }
+    if (value instanceof java.util.OptionalDouble optional) {
+      return optional.isPresent()
+          ? optional.getAsDouble()
+          : null;
+    }
+    return value;
+
+  }
+
+  /**
    * The declared type against which the NEXT segment is read. That is the attribute's own
    * type, or the element type of a collection or an array, because a model which navigates
    * into one reads an element. It is <code>null</code> wherever the type arguments do not
    * say what the elements are.
    *
-   * @param type The attribute's generic type
+   * @param declaredType The attribute's generic type
    * @return The type to continue with, or <code>null</code>
    */
   private static Class<?> typeBehind(
-      final java.lang.reflect.Type type) {
+      final java.lang.reflect.Type declaredType) {
 
+    final var type = typeOfTheContent(declaredType);
     if (type instanceof Class<?> clazz) {
       if (clazz.isArray()) {
         return typeBehind(clazz.getComponentType());
@@ -950,12 +1040,13 @@ public class AggregateSyncSupport implements WorkflowAggregateSync {
    * an array, and the type arguments of a generic type. Unlike {@link #attributeTypes} this
    * keeps the types which travel as text, because those are the ones asked about here.
    *
-   * @param type The attribute's generic type
+   * @param declaredType The attribute's generic type
    * @return The types named
    */
   private static java.util.stream.Stream<Class<?>> typesOfAnAttribute(
-      final java.lang.reflect.Type type) {
+      final java.lang.reflect.Type declaredType) {
 
+    final var type = typeOfTheContent(declaredType);
     if (type instanceof Class<?> clazz) {
       return clazz.isArray()
           ? typesOfAnAttribute(clazz.getComponentType())
@@ -982,12 +1073,13 @@ public class AggregateSyncSupport implements WorkflowAggregateSync {
    * type arguments of a generic type (a {@code List<Item>} holds {@code Item}s). Types whose
    * values are never followed (JDK value types, primitives, enums) are left out.
    *
-   * @param type The attribute's generic type
+   * @param declaredType The attribute's generic type
    * @return The types to validate
    */
   private static java.util.stream.Stream<Class<?>> attributeTypes(
-      final java.lang.reflect.Type type) {
+      final java.lang.reflect.Type declaredType) {
 
+    final var type = typeOfTheContent(declaredType);
     if (type instanceof Class<?> clazz) {
       if (clazz.isArray()) {
         return attributeTypes(clazz.getComponentType());
@@ -1119,17 +1211,18 @@ public class AggregateSyncSupport implements WorkflowAggregateSync {
   /**
    * Converts one value into a form which a BPMS can take (see the class comment).
    *
-   * @param value The value
+   * @param sharedValue The value
    * @param inherited What nested attributes inherit
    * @param depth The current nesting depth
    * @param ancestors The objects on the current path (cycle detection)
    */
   private Object convert(
-      final Object value,
+      final Object sharedValue,
       final boolean inherited,
       final int depth,
       final java.util.Set<Object> ancestors) {
 
+    final var value = contentOf(sharedValue);
     if ((value == null) || (value instanceof String) || (value instanceof Number) || (value instanceof Boolean) || (value instanceof Character)) {
       return value;
     }
@@ -1148,7 +1241,8 @@ public class AggregateSyncSupport implements WorkflowAggregateSync {
       for (var index = 0; index < length; ++index) {
         elements.add(convert(java.lang.reflect.Array.get(value, index), inherited, depth, ancestors));
       }
-      return List.copyOf(elements);
+      // not a copy which refuses null: an element may be null, and so may an empty Optional
+      return java.util.Collections.unmodifiableList(elements);
     }
     if (value instanceof Map<?, ?> map) {
       final var converted = new LinkedHashMap<String, Object>();

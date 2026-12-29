@@ -916,7 +916,7 @@ public class AggregateSyncSupportTest {
 
     final var said = whatIsSaidWhileValidating(AggregateWithTextNobodyReadsBack.class);
 
-    assertEquals(5, said.size(), () -> "one word per attribute, and none about the others: "
+    assertEquals(4, said.size(), () -> "one word per attribute, and none about the others: "
         + said);
     assertTrue(
         said.stream().anyMatch(message -> message.contains("'languages'") && message.contains("'de_DE'")),
@@ -930,8 +930,9 @@ public class AggregateSyncSupportTest {
         () -> "a Date subclass is carried, the declared type is not: "
             + said);
     assertTrue(
-        said.stream().anyMatch(message -> message.contains("'note'") && message.contains("java.util.Optional")),
-        () -> said.toString());
+        said.stream().noneMatch(message -> message.contains("'note'")),
+        () -> "an Optional is shared as its content, and a text reads back: "
+            + said);
     assertTrue(
         said
             .stream()
@@ -1112,6 +1113,119 @@ public class AggregateSyncSupportTest {
 
     testee.validateSyncModel(workflowAggregateClass);
     return StartupFindingsReader.findingsOf(findings).stream().map(StartupFinding::entry).toList();
+
+  }
+
+  public static class OptionalValues {
+
+    public Optional<java.time.LocalDate> getDueLater() {
+      return Optional.of(java.time.LocalDate.parse("2027-03-04"));
+    }
+
+    public Optional<java.time.LocalDate> getNeverDue() {
+      return Optional.empty();
+    }
+
+    public Optional<PathCustomer> getCustomer() {
+      return Optional.of(new PathCustomer());
+    }
+
+    public Optional<Optional<String>> getNested() {
+      return Optional.of(Optional.of("inside"));
+    }
+
+    public List<Optional<String>> getNotes() {
+      return List.of(Optional.of("a note"), Optional.empty());
+    }
+
+    public Optional<?>[] getArray() {
+      return new Optional<?>[]{
+          Optional.of(1), Optional.empty()
+      };
+    }
+
+    public java.util.OptionalInt getCount() {
+      return java.util.OptionalInt.of(3);
+    }
+
+    public java.util.OptionalInt getNoCount() {
+      return java.util.OptionalInt.empty();
+    }
+
+    public java.util.OptionalLong getLength() {
+      return java.util.OptionalLong.of(4L);
+    }
+
+    public java.util.OptionalLong getNoLength() {
+      return java.util.OptionalLong.empty();
+    }
+
+    public java.util.OptionalDouble getRate() {
+      return java.util.OptionalDouble.of(0.5);
+    }
+
+    public java.util.OptionalDouble getNoRate() {
+      return java.util.OptionalDouble.empty();
+    }
+
+    @SuppressWarnings("rawtypes")
+    public Optional getRaw() {
+      return Optional.of("whatever");
+    }
+
+  }
+
+  public static class AggregateWithOptionals {
+
+    public OptionalValues getOrder() {
+      return new OptionalValues();
+    }
+
+  }
+
+  @Test
+  @DisplayName("An Optional in a nested value is shared as its content, and an empty one as null")
+  public void anOptionalIsSharedAsItsContent() {
+
+    @SuppressWarnings("unchecked")
+    final var order = (Map<String, Object>) full(new AggregateWithOptionals()).get("order");
+
+    assertEquals("2027-03-04", order.get("dueLater"));
+    assertTrue(order.containsKey("neverDue"), "an empty Optional is there, like a null value");
+    assertEquals(null, order.get("neverDue"));
+    assertTrue(order.get("customer") instanceof Map<?, ?>, "an object inside is a structure");
+    assertEquals("inside", order.get("nested"));
+    assertEquals(java.util.Arrays.asList("a note", null), order.get("notes"));
+    assertEquals(java.util.Arrays.asList(1, null), order.get("array"));
+    assertEquals(3, order.get("count"));
+    assertEquals(null, order.get("noCount"));
+    assertEquals(4L, order.get("length"));
+    assertEquals(null, order.get("noLength"));
+    assertEquals(0.5, order.get("rate"));
+    assertEquals(null, order.get("noRate"));
+    assertTrue(!order.toString().contains("Optional"), order.toString());
+
+  }
+
+  @Test
+  @DisplayName("The checks of a model see the content of an Optional, and stay silent about a raw one")
+  public void theChecksSeeTheContentOfAnOptional() {
+
+    assertEquals(
+        Optional.of(java.time.LocalDate.class),
+        typeAtTheEndOf(AggregateWithOptionals.class, "order.dueLater"));
+    assertEquals(Optional.of(Integer.class), typeAtTheEndOf(AggregateWithOptionals.class, "order.count"));
+    assertEquals(Optional.of(Long.class), typeAtTheEndOf(AggregateWithOptionals.class, "order.length"));
+    assertEquals(Optional.of(Double.class), typeAtTheEndOf(AggregateWithOptionals.class, "order.rate"));
+    assertEquals(Kind.SHARED_VALUE, find(AggregateWithOptionals.class, "order.customer.name").kind());
+    assertEquals(Kind.NOTHING_BELOW, find(AggregateWithOptionals.class, "order.dueLater.year").kind());
+    assertEquals(Kind.UNDECIDABLE, find(AggregateWithOptionals.class, "order.raw.anything").kind());
+    assertTrue(
+        testee
+            .valuesSharedWithBpms(AggregateWithOptionals.class, AggregateSyncMode.FULL)
+            .stream()
+            .anyMatch(value -> value.path().equals("order.customer.name")));
+    assertEquals(List.of(), whatIsSaidWhileValidating(AggregateWithOptionals.class));
 
   }
 

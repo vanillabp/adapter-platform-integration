@@ -610,6 +610,10 @@ public interface MigratableProcessService<A> {
    * so, the entry is blocked at once. Then operations staff see it while the log still
    * says why.
    * <p>
+   * The core decides one case itself and does not ask. If the core refused the start of a
+   * workflow during the operation, because of how the model or the application is wired, the
+   * entry is blocked at once. So answer only for what your BPMS says.
+   * <p>
    * The default is <code>true</code>. Repeating is the safe answer, and every store did
    * it before adapters could classify failures at all.
    *

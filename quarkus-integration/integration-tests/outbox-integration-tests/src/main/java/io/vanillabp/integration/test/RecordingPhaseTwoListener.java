@@ -42,11 +42,33 @@ public class RecordingPhaseTwoListener implements DummyPhaseTwoListener {
    */
   private volatile boolean failWithABusyBpms = false;
 
+  /**
+   * What happens inside each dispatch, the way an embedded engine runs its listeners in
+   * the call which starts a workflow.
+   */
+  private final java.util.concurrent.atomic.AtomicReference<Runnable> insideEachDispatch = new java.util.concurrent.atomic.AtomicReference<>();
+
+  /**
+   * Runs something inside each dispatch from now on. What it throws ends the dispatch.
+   *
+   * @param work What to run, <code>null</code> to stop it
+   */
+  public void insideEachDispatch(
+      final Runnable work) {
+
+    insideEachDispatch.set(work);
+
+  }
+
   @Override
   public void startedWorkflowPhaseTwo(
       final Object workflowAggregateId) {
 
     invocations.add(workflowAggregateId);
+    final var work = insideEachDispatch.get();
+    if (work != null) {
+      work.run();
+    }
     if (failuresRemaining.getAndUpdate(remaining -> remaining > 0 ? remaining - 1 : 0) > 0) {
       if (failPermanently) {
         throw new io.vanillabp.bpmsdouble.DummyPermanentFailure(
@@ -348,6 +370,7 @@ public class RecordingPhaseTwoListener implements DummyPhaseTwoListener {
   public void reset() {
 
     invocations.clear();
+    insideEachDispatch.set(null);
     startedByAdapter.clear();
     completedTasksByAdapter.clear();
     completedTasks.clear();

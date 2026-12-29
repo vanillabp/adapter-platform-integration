@@ -5775,7 +5775,9 @@ extension. A part takes part through the overlay class it binds anyway, at each 
 reads a key, as on Quarkus. A key which a part reads only through `Environment#getProperty`,
 `@Value` or a `Binder` of its own ends the start. Such a part has to bind the key in its overlay
 class as well. No list of keys per adapter was built. It would be a second description of what
-the overlay class already says, and the two would drift.
+the overlay class already says, and the two would drift. This holds for the question whether anybody
+reads a key. Which adapter type reads it cannot be seen from the bindings, so each adapter names its
+keys for that.
 
 **The message.** `UnreadKeys` of the core writes it, so Quarkus can use the same words later. The
 platform builds the tree of the keys which the classes can read from their types (`ReadableKeys`).
@@ -6078,7 +6080,7 @@ The warning goes to the startup report (`StartupReport#warn`), under the topic o
 the method, the element, the BPMN process and the version. A version which a BPMS only still holds
 gets the same warning, as `DeployedProcessVersionsCheck` already does for its own findings.
 
-Nothing cites this entry yet. The code which builds the check cites it in the javadoc of the check.
+The javadoc of `MultiInstanceElementsNeverReached` cites it.
 
 ### 154. A version which a platform BOM manages gets no pin here, and each platform module takes its own BOM
 
@@ -6148,8 +6150,8 @@ it.
 `vanillabp` still turns the check off for the whole application. Quarkus then puts `vanillabp.**`
 on its ignore list (`BuildTimeConfigurationReader`), for both configurations. Each adapter removes
 such a mapping in its own repository. In an application with two adapters, the union of their
-mappings accepts a key of one adapter below the id of the other. Each adapter refuses that itself,
-with the type of each id from `MigrationAdapterProperties.adapterTypes()`.
+mappings accepts a key of one adapter below the id of the other. The core refuses that, from the
+keys each adapter names.
 
 **Rejected.** Registering every mapping of `vanillabp` in the static-init configuration as well: it
 needs a `ConfigMappingBuildItem` for each config root of another extension, and those also become

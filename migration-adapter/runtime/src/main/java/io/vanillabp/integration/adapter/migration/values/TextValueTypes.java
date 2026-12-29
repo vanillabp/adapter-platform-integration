@@ -29,6 +29,10 @@ import java.util.function.Function;
  * the text on the way out, and {@link ValueConversion} reads it on the way back. So a type
  * is carried both ways or not at all. A change to one half is a change to this list.
  * <p>
+ * There is one exception to that. A point in time is also read in the form in which FEEL writes
+ * it with a zone region, because no expression of a model can avoid it there. See
+ * {@code DECISIONS.pending/a-point-in-time-is-also-read-in-the-form-of-feel.md}.
+ * <p>
  * The list is a deliberate SELECTION, not all value types of the JDK. It has what a
  * workflow aggregate holds often enough to be worth carrying: an identifier, a point in
  * time, a length of time, a zone. Somebody who misses a type opens an issue for it. Then it
@@ -84,13 +88,27 @@ public final class TextValueTypes {
 
     final Map<Class<?>, TextForm> types = new LinkedHashMap<>();
     types.put(UUID.class, textOf(UUID::fromString, "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"));
-    types.put(Instant.class, textOf(Instant::parse, "2026-09-16T18:15:30Z"));
+    types
+        .put(
+            Instant.class,
+            textOf(text -> momentOfFeel(text)
+                .map(ZonedDateTime::toInstant)
+                .orElseGet(() -> Instant.parse(text)), "2026-09-16T18:15:30Z"));
     types.put(LocalDate.class, textOf(LocalDate::parse, "2026-09-16"));
     types.put(LocalTime.class, textOf(LocalTime::parse, "20:15:30"));
     types.put(LocalDateTime.class, textOf(LocalDateTime::parse, "2026-09-16T20:15:30"));
-    types.put(OffsetDateTime.class, textOf(OffsetDateTime::parse, "2026-09-16T20:15:30+02:00"));
+    types
+        .put(
+            OffsetDateTime.class,
+            textOf(text -> momentOfFeel(text)
+                .map(ZonedDateTime::toOffsetDateTime)
+                .orElseGet(() -> OffsetDateTime.parse(text)), "2026-09-16T20:15:30+02:00"));
     types.put(OffsetTime.class, textOf(OffsetTime::parse, "20:15:30+02:00"));
-    types.put(ZonedDateTime.class, textOf(ZonedDateTime::parse, "2026-09-16T20:15:30+02:00[Europe/Berlin]"));
+    types
+        .put(
+            ZonedDateTime.class,
+            textOf(text -> momentOfFeel(text)
+                .orElseGet(() -> ZonedDateTime.parse(text)), "2026-09-16T20:15:30+02:00[Europe/Berlin]"));
     types.put(Year.class, textOf(Year::parse, "2026"));
     types.put(YearMonth.class, textOf(YearMonth::parse, "2026-09"));
     types.put(MonthDay.class, textOf(MonthDay::parse, "--09-16"));
@@ -106,7 +124,9 @@ public final class TextValueTypes {
             Date.class,
             new TextForm(
                 value -> Instant.ofEpochMilli(((Date) value).getTime()).toString(), text -> Date
-                    .from(Instant.parse(text)), "2026-09-16T18:15:30.123Z"));
+                    .from(momentOfFeel(text)
+                        .map(ZonedDateTime::toInstant)
+                        .orElseGet(() -> Instant.parse(text))), "2026-09-16T18:15:30.123Z"));
     types
         .put(
             TimeZone.class,
@@ -116,6 +136,58 @@ public final class TextValueTypes {
                 // text it does not know, and a wrong zone would travel unnoticed
                 text -> TimeZone.getTimeZone(ZoneId.of(text)), "Europe/Berlin"));
     return java.util.Collections.unmodifiableMap(types);
+
+  }
+
+  /**
+   * Reads a point in time in the form in which FEEL writes one with a zone region, for example
+   * <code>2026-09-26T08:12:21.785@GMT</code>. FEEL is the expression language of Camunda 8. The
+   * same expression gives an ISO text on Camunda 7, and a handler has to get the same value from
+   * both. VanillaBP only reads this form. It never writes it.
+   * <p>
+   * The form names no offset. So there is an hour in autumn which it cannot tell from the next
+   * one, and an hour in spring which does not exist. Both are refused, because a value which is
+   * an hour off without a word is worse than a failure.
+   *
+   * @param text The text the BPMS reported
+   * @return The point in time, or empty if the text names no zone after an <code>@</code>
+   * @throws java.time.DateTimeException If the text has that form and still names no single
+   *           point in time
+   */
+  private static java.util.Optional<ZonedDateTime> momentOfFeel(
+      final String text) {
+
+    final var at = text.indexOf('@');
+    if (at < 0) {
+      return java.util.Optional.empty();
+    }
+    final var local = LocalDateTime.parse(text.substring(0, at));
+    final var zone = ZoneId.of(text.substring(at + 1));
+    if (zone.getRules().getValidOffsets(local).size() != 1) {
+      throw new NoSinglePointInTime(
+          """
+              '%s' names no single point in time, because the clocks of zone '%s' are changed at that \
+              moment. Let the model write the value with an offset or in UTC."""
+              .formatted(text, zone.getId()));
+    }
+    return java.util.Optional.of(local.atZone(zone));
+
+  }
+
+  /**
+   * A text which looks right and still cannot be read. Its message says why, so it belongs into
+   * what the developer reads.
+   */
+  static final class NoSinglePointInTime extends java.time.DateTimeException {
+
+    private static final long serialVersionUID = 1L;
+
+    private NoSinglePointInTime(
+        final String message) {
+
+      super(message);
+
+    }
 
   }
 

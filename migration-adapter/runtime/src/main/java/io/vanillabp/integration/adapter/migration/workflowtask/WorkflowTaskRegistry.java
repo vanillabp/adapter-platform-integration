@@ -23,6 +23,7 @@ import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartInvo
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartResult;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartSpec;
 import io.vanillabp.integration.adapter.spi.workflowtask.BpmnTaskSpec;
+import io.vanillabp.integration.adapter.spi.workflowtask.DeliveryOfAnUnknownWorkflowException;
 import io.vanillabp.integration.adapter.spi.workflowtask.OpenTaskProbe;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskExistence;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
@@ -231,6 +232,17 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
   private final Map<DeployedModelKey, List<BpmnTaskSpec>> tasksOfDeployedModels = new ConcurrentHashMap<>();
 
   /**
+   * The models of the versions which a BPMS still holds, per workflow module. They are
+   * collected while the versions are read, and dropped once the module was judged.
+   */
+  private final Map<String, List<MultiInstanceElementsNeverReached.Model>> modelsOfHeldVersions = new ConcurrentHashMap<>();
+
+  /**
+   * Which methods name a multi-instance element their tasks never run in.
+   */
+  private final MultiInstanceElementsNeverReached multiInstanceElementsNeverReached;
+
+  /**
    * The bare registry: handlers are wired and invoked, and no startup check runs.
    * <p>
    * Everything a platform integration knows is missing here: the sync model, the
@@ -343,11 +355,13 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
     this.fullSyncCheck = new io.vanillabp.integration.adapter.migration.sync.FullSyncCheck(aggregateSync, properties);
     this.portableValuesCheck = new PortableValuesCheck(aggregateSync, properties);
     this.outfadedVersions = new OutfadedProcessVersions(properties);
+    this.multiInstanceElementsNeverReached = new MultiInstanceElementsNeverReached(
+        findings, WorkflowTaskRegistry::matches);
     this.implementedExternally = new ImplementedExternallyCheck(properties, findings);
     this.deployedVersionsCheck = new DeployedProcessVersionsCheck(
         processVersions, outfadedVersions, this::tasksNotServedInVersion, this::handlersNotServingAnyVersion, this, this::reportConcurrentTokenElementsOfHeldVersions, scoping == null
             ? null
-            : scoping::reportIdentifiersOfHeldVersion, this::itemsAHeldVersionNeverNames, this::elementsTheDeployedVersionLeavesUnserved, properties == null
+            : scoping::reportIdentifiersOfHeldVersion, this::itemsAHeldVersionNeverNames, this::elementsTheDeployedVersionLeavesUnserved, this::rememberTheModelOfAHeldVersion, properties == null
                 // a registry built without a configuration is a test fixture. It has no start to
                 // close either
                 ? new io.vanillabp.integration.adapter.migration.startup.StartupFindings()
@@ -1274,11 +1288,91 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
                         .stream()
                         .map(candidate -> "'%s' (%s)".formatted(candidate.describe(), candidate.describeWiring()))
                         .collect(Collectors.joining(", ")))));
-    return entry.processService.executeWorkflowTask(
-        handler,
-        context,
-        transactionRunner,
-        rollbackRuleRemedies);
+    try {
+      return entry.processService.executeWorkflowTask(
+          handler,
+          context,
+          transactionRunner,
+          rollbackRuleRemedies);
+    } catch (final DeliveryOfAnUnknownWorkflowException refusal) {
+      // only the registry knows the other workflow services. The id of another workflow most
+      // likely means that this workflow lost its own one, and then the usual advice leads
+      // nowhere. A start row of this very workflow is the better evidence, so it wins
+      if ((refusal
+          .getStartRecord() == DeliveryOfAnUnknownWorkflowException.StartRecord.STARTED_HERE) || !idsOfWorkflowsNextTo(
+              workflowModuleId, bpmnProcessId, entry.processService)
+              .isTheIdOfAnotherWorkflow(refusal.getWorkflowAggregateId())) {
+        throw refusal;
+      }
+      final var overwritten = new DeliveryOfAnUnknownWorkflowException(
+          refusal.getAdapterId(), workflowModuleId, bpmnProcessId, refusal.getTaskDefinition(), entry.processService
+              .getWorkflowAggregateClass()
+              .getName(), refusal.getWorkflowAggregateId(), refusal
+                  .getWorkflowId(), DeliveryOfAnUnknownWorkflowException.StartRecord.ID_OF_ANOTHER_WORKFLOW);
+      overwritten.setStackTrace(refusal.getStackTrace());
+      throw overwritten;
+    }
+
+  }
+
+  /**
+   * What this registry knows about the ids of the workflows which work on another workflow
+   * aggregate than the given process.
+   */
+  private io.vanillabp.integration.adapter.migration.workflowstart.BpmsInitiatedStartExecution.IdsOfOtherWorkflows idsOfWorkflowsNextTo(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final MigrationProcessService<?> processService) {
+
+    return new io.vanillabp.integration.adapter.migration.workflowstart.BpmsInitiatedStartExecution.IdsOfOtherWorkflows() {
+
+      @Override
+      public boolean worksOnAnotherAggregate(
+          final String callingBpmnProcessId) {
+
+        return !workflowsShareTheWorkflowAggregate(workflowModuleId, bpmnProcessId, callingBpmnProcessId);
+
+      }
+
+      @Override
+      public boolean isTheIdOfAnotherWorkflow(
+          final String workflowAggregateId) {
+
+        final var asked = new java.util.HashSet<Class<?>>();
+        asked.add(processService.getWorkflowAggregateClass());
+        return entries
+            .values()
+            .stream()
+            .map(entry -> entry.processService)
+            .filter(java.util.Objects::nonNull)
+            .filter(other -> asked.add(other.getWorkflowAggregateClass()))
+            .anyMatch(other -> hasAnAggregateOfThatId(other, workflowAggregateId));
+
+      }
+
+    };
+
+  }
+
+  private static boolean hasAnAggregateOfThatId(
+      final MigrationProcessService<?> processService,
+      final String workflowAggregateId) {
+
+    try {
+      return io.vanillabp.integration.adapter.migration.processservice.AggregateIdRoundTrip
+          .convertIfItFits(workflowAggregateId, processService.getAggregateIdType())
+          .map(processService::loadWorkflowAggregateById)
+          .isPresent();
+    } catch (final RuntimeException e) {
+      // a persistence which cannot answer knows nothing. Then the refusal stays what it was
+      log
+          .debug(
+              "Could not ask for a workflow aggregate '{}' of class '{}'",
+              workflowAggregateId,
+              processService.getWorkflowAggregateClass().getName(),
+              e);
+      return false;
+    }
 
   }
 
@@ -1520,6 +1614,90 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
 
   }
 
+  private void rememberTheModelOfAHeldVersion(
+      final String adapterId,
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String version,
+      final Collection<BpmnTaskSpec> tasks) {
+
+    modelsOfHeldVersions
+        .computeIfAbsent(workflowModuleId, ignored -> new java.util.concurrent.CopyOnWriteArrayList<>())
+        .add(new MultiInstanceElementsNeverReached.Model(adapterId, bpmnProcessId, version, tasks));
+
+  }
+
+  /**
+   * Hands every model and every method of a workflow module to
+   * {@link MultiInstanceElementsNeverReached}.
+   */
+  private void reportMultiInstanceElementsNeverReached(
+      final String workflowModuleId) {
+
+    final var models = new LinkedList<MultiInstanceElementsNeverReached.Model>();
+    tasksOfDeployedModels
+        .forEach((
+            model,
+            tasks) -> {
+          if (model.workflowModuleId().equals(workflowModuleId)) {
+            models.add(new MultiInstanceElementsNeverReached.Model(
+                model.adapterId(), model.bpmnProcessId(), model.adapterId() == null
+                    ? null
+                    : processVersions
+                        .deployedVersion(model.adapterId(), workflowModuleId, model.bpmnProcessId()), tasks));
+          }
+        });
+    final var held = modelsOfHeldVersions.remove(workflowModuleId);
+    if (held != null) {
+      models.addAll(held);
+    }
+    models
+        .sort(java.util.Comparator
+            .comparing(MultiInstanceElementsNeverReached.Model::bpmnProcessId)
+            .thenComparing(model -> String.valueOf(model.adapterId()))
+            .thenComparing(model -> String.valueOf(model.version())));
+    final var registrations = new LinkedList<MultiInstanceElementsNeverReached.Registration>();
+    entries
+        .entrySet()
+        .stream()
+        .filter(entry -> entry.getKey().workflowModuleId().equals(workflowModuleId))
+        .forEach(entry -> {
+          final var bpmnProcessId = entry.getKey().bpmnProcessId();
+          final var resolver = processVersions.resolverFor(workflowModuleId, bpmnProcessId);
+          final var mayBeCalled = mayBeCalledByAnotherProcess(workflowModuleId, bpmnProcessId);
+          entry
+              .getValue().handlers
+              .forEach(handler -> registrations
+                  .add(new MultiInstanceElementsNeverReached.Registration(
+                      bpmnProcessId, handler, resolver, mayBeCalled)));
+        });
+    multiInstanceElementsNeverReached.report(workflowModuleId, registrations, models);
+
+  }
+
+  /**
+   * Whether a call activity of another process may start this one on the same workflow
+   * aggregate. The core does not see call activities. So it answers <code>true</code> for a
+   * called process, and for a process at the top which has a second process at the top next to
+   * it on the same aggregate.
+   */
+  private boolean mayBeCalledByAnotherProcess(
+      final String workflowModuleId,
+      final String bpmnProcessId) {
+
+    return isACalledProcess(workflowModuleId, bpmnProcessId) || entries
+        .entrySet()
+        .stream()
+        .filter(other -> other.getKey().workflowModuleId().equals(workflowModuleId))
+        .filter(other -> !other.getKey().bpmnProcessId().equals(bpmnProcessId))
+        .filter(other -> other.getValue().declaredAsPrimary && other.getValue().wiringValidated)
+        .anyMatch(other -> workflowsShareTheWorkflowAggregate(
+            workflowModuleId,
+            bpmnProcessId,
+            other.getKey().bpmnProcessId()));
+
+  }
+
   @Override
   public void resolveProcessVersions(
       final String workflowModuleId) {
@@ -1577,6 +1755,7 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
     // a method which never runs is a statement about the whole workflow module. So it is
     // made once every BPMN process of the module was asked about its versions
     deployedVersionsCheck.reportDeadHandlers(workflowModuleId);
+    reportMultiInstanceElementsNeverReached(workflowModuleId);
 
     bpmsInitiatedStarts.resolveProcessVersions(workflowModuleId);
     workflowEndedHandlers.resolveProcessVersions(workflowModuleId);
@@ -1672,7 +1851,7 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
 
     final var entry = entries.get(new RegistryKey(workflowModuleId, bpmnProcessId));
     if ((entry == null) || (entry.processService == null)) {
-      throw new IllegalStateException(
+      throw new io.vanillabp.integration.adapter.migration.workflowstart.RefusedStart(
           """
               No @WorkflowService class is registered for BPMN process '%s' of workflow module \
               '%s' - the BPMS started a workflow of it (start event '%s') but there is nothing to \
@@ -1697,7 +1876,11 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
     }
 
     final var result = bpmsInitiatedStarts
-        .start(entry.processService, context, entry.processService.getTransactionRunner(transactionRunner));
+        .start(
+            entry.processService,
+            context,
+            entry.processService.getTransactionRunner(transactionRunner),
+            idsOfWorkflowsNextTo(workflowModuleId, bpmnProcessId, entry.processService));
     if ((aggregateSync == null) || (context
         .getAggregateSyncMode() == io.vanillabp.integration.adapter.spi.AggregateSyncMode.NONE)) {
       return result;

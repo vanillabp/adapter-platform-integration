@@ -341,7 +341,7 @@ does:
 |                  Method                  |    Default    |                                                                                                                                                                                                                                                                                                                                           What it decides                                                                                                                                                                                                                                                                                                                                            |
 |------------------------------------------|---------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `deliversTasksAtLeastOnce()`             | `false`       | say `true` where your BPMS learns the outcome of a task only AFTER the application committed locally. That is every remote BPMS, and an embedded one on a datasource of its own. The default is right only where the delivery shares the application's transaction, because a repeated delivery there proves that nothing was committed. It decides whether a missing delivery log is worth a guiding message at startup. It does not switch deduplication on; `getDeliveryId()` does.                                                                                                                                                                                                               |
-| `isPhaseTwoFailureRepeatable(Throwable)` | `true`        | `false` blocks the outbox entry after one attempt, instead of retrying it. Say it only for what your BPMS answers the same way every time: a malformed request, or an identifier which does not exist. Keep that list short. Repeating is the safe answer.                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `isPhaseTwoFailureRepeatable(Throwable)` | `true`        | `false` blocks the outbox entry after one attempt, instead of retrying it. Say it only for what your BPMS answers the same way every time: a malformed request, or an identifier which does not exist. Keep that list short. Repeating is the safe answer. A start which the core itself refused is no case for you: the core blocks that entry without asking.                                                                                                                                                                                                                                                                                                                                      |
 | `kindOfPhaseTwoFailure(Throwable)`       | `OTHER`       | `COLLISION` makes the core repeat the dispatch at once, up to four times with pauses of 100 to 800 milliseconds, before the outbox counts an attempt. Say it only for a lost race against another change of the same workflow which your BPMS rolled back completely, such as the `OptimisticLockingException` of Camunda 7. `BUSY` makes the outbox plan the entry again after `attempt-frequency` without counting an attempt, and writes a WARN line each time. Say it only for a refusal of an overloaded BPMS which did nothing of the operation, such as the backpressure of Camunda 8. A database, engine or cluster which cannot be reached is neither: keep `OTHER` and the backoff for it. |
 | `workflowVisibilityDelay()`              | none          | how long an `UNKNOWN_TO_BPMS` of your BPMS may still turn into `ACTIVE`. Report a window where your probe reads a model which lags behind the engine. Make it no longer than it really needs: it is the due time an outbox entry gets before it asks again, and every one of those costs the entry an attempt.                                                                                                                                                                                                                                                                                                                                                                                       |
 | `workflowVisibilityDelay(workflowId)`    | the one above | the same window, asked for ONE workflow. This is the question the core actually asks. See section 4.2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -547,12 +547,31 @@ with them. For an element without a name, the answer is nothing, not a guess. Th
 the `userTask` factory without a name did not change. So an adapter which does not read a name still
 compiles and behaves as it did.
 
+Fill `multiInstanceElements` too, with `withMultiInstanceElements(ids)`. It holds the ids of ALL
+multi-instance elements of the model which the task runs in, the outermost first, and the task itself
+if it iterates. Leave out the elements of a calling process. Fill it in both places where you build
+a spec: while you wire a model, and in `ProcessVersionCatalog#tasksOfVersion` for a held version. The
+core then warns about a method which names an element none of its tasks runs in (decision 153). An
+empty list says that the task runs in no such element. `null` says that you do not report the chain,
+and then the core stays silent.
+
 If your BPMS can start a workflow by itself, ask `BpmsInitiatedStartInvoker` to validate the start
 events you found. Throw where your BPMS cannot report such a start at all. A workflow which runs
 without an aggregate is worse than a failed deployment. That validation is also where the application
 learns that a start event of its process has no `@WorkflowStartedByBpms` method. So the call matters
 even for an application which wrote no such method. Ask `WorkflowEndedInvoker` whether a handler for
 the end of a workflow exists at all, and attach your listener only where it does.
+
+A call activity may call a process which has a workflow aggregate of its own. If your BPMS hands the
+caller's variables over, the caller's id arrives in the variable named after the id attribute. Answer
+`BpmsInitiatedStartContext#getCallingWorkflow` with the plain process id and the aggregate id of the
+calling instance, if you can say them without a search which may lag behind. The core then ignores
+that id and asks the application for the aggregate. If you cannot, keep the id out of the called
+process in the model you deploy. Otherwise two aggregates with the same number as their id can be
+mixed up. If your BPMS copies the variables of a called process back at its end, its id would replace
+the one of the caller. Only you can prevent that, in the deployed model. Do both only where
+`workflowsShareTheWorkflowAggregate` answers `false`: a process on the aggregate of its caller needs
+the id.
 
 If you can read your model, report the messages which start a process with
 `BpmsInitiatedStartInvoker.reportStartMessages(adapterId, module, process, names)`, once per
@@ -1406,18 +1425,48 @@ runtime module. Three things about it will cost you a day if you learn them the 
   injection no longer ends the start on correct keys. Reading the mapping is still the safer way,
   because nothing then depends on that rule.
 
-In an application with two adapters, the mappings of both together decide what is known. So a key
-of one adapter below the id of the other adapter passes the check. Your adapter has to refuse it
-itself, at startup: for every id whose type is not yours, look at your overlay's sections at all
-four levels, and end the start where one of them sets a key. The type of an id comes from the
-platform, through `MigrationAdapterProperties.adapterTypes()`, never from your overlay.
-
 ### On both platforms
 
 The platform's core properties always decide which adapter ids exist. Use your overlay maps only to
 look up an id you already know. Never iterate them to find ids. Overrides by environment variables
 can create map entries which no configuration ever declared. And an id which exists only in an
 overlay is invisible to the platform's validation.
+
+### Naming the keys you read
+
+In an application with several adapters, the bindings of all of them together decide which keys are
+known. So your binding also accepts your keys below the id of another adapter type, where nothing
+reads them. The platform finds such a key, because it knows the type of every id. It needs to know
+which keys your type reads.
+
+Publish one bean of type `AdapterConfigurationKeys`, a `@Bean` method on Spring Boot and a
+`@Produces @Singleton` method on Quarkus. The same content serves both:
+
+```java
+AdapterConfigurationKeys.of(
+    "mybpms",
+    Stream
+        .of(
+            AdapterConfigurationKeys.atTheAdapter("rest-address", "plugins.*.properties.**"),
+            AdapterConfigurationKeys.atAWorkflowModule("tenant-id"),
+            AdapterConfigurationKeys.atEveryLevel("job-timeout"))
+        .flatMap(List::stream)
+        .toList());
+```
+
+- Name every key at every level where you read it, also a key which other adapters read. If you
+  forget `tenant-id` and another adapter names it, the start ends on a key which is right.
+- Leave out the keys of the platform, such as `type` or `resources-location`.
+- `*` stands for one step of any name, `**` at the end for anything below. A list is named without
+  an index. Case, dashes and underscores do not matter.
+- Several beans for one type are added up. So an add-on names its keys in a bean of its own.
+- The bean must not depend on `MigrationAdapterProperties` or on your BPMS. It is read before
+  anything is deployed.
+
+The start then ends for a key which another type names and yours does not, and the message names the
+id, its type and the key. You need no such check of your own. The check for unknown keys stays as it
+is: it finds the keys nobody binds, so your binding still has to cover every key. Without the bean,
+your adapter works as before and nothing below its ids is checked for you.
 
 ### Keys which hold a time
 
@@ -1588,7 +1637,8 @@ adapter writes every one of them down in a `GAPS.md`.
 1. One `MigratableProcessService` and one `AdapterDeploymentService` per configured adapter id. Two
    ids of your type are refused at boot where nothing tells them apart. Configuration lives under
    `vanillabp.adapters.<id>.*`. It is validated at startup, with messages which name the keys to add.
-   An application without configuration still starts.
+   An application without configuration still starts. One `AdapterConfigurationKeys` bean names the
+   keys your type reads.
 2. The pipeline in order: `readBpmn`, then `prepareBpmn` (which rewrites once per file), then
    `wireBpmn` with the wiring calls, then `deployResources`, then `startWorkflowProcessing` and
    `stopWorkflowProcessing`. Every name-clash mode is either served or refused with a message. The

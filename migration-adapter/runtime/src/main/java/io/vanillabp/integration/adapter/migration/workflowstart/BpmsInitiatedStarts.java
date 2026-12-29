@@ -614,12 +614,14 @@ public class BpmsInitiatedStarts {
    * @param processService The process service of the BPMN process
    * @param context The adapter's notification
    * @param transactionRunner The platform's transaction runner
+   * @param otherWorkflows What the core knows about the ids of other workflows
    * @return The aggregate's ID and the variables the adapter writes back
    */
   public <A> BpmsInitiatedStartResult start(
       final MigrationProcessService<A> processService,
       final BpmsInitiatedStartContext context,
-      final TransactionRunner transactionRunner) {
+      final TransactionRunner transactionRunner,
+      final BpmsInitiatedStartExecution.IdsOfOtherWorkflows otherWorkflows) {
 
     final var entry = entries
         .get(
@@ -646,7 +648,7 @@ public class BpmsInitiatedStarts {
         : startNobodyBuilds(processService, context, wired);
 
     final var result = BpmsInitiatedStartExecution
-        .run(processService, handler, refusalWithoutAMethod, context, transactionRunner);
+        .run(processService, handler, refusalWithoutAMethod, context, transactionRunner, otherWorkflows);
     // the BPMS just built this workflow through us, so it holds it
     if (result != null) {
       processService.rememberWorkflowAdapter(result.workflowAggregateId(), context.getAdapterId());

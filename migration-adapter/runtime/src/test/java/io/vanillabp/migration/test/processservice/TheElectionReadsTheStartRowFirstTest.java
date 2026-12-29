@@ -27,6 +27,7 @@ import io.vanillabp.integration.adapter.spi.WorkflowAwareness;
 import io.vanillabp.integration.adapter.spi.WorkflowScope;
 import io.vanillabp.integration.extension.spi.election.WorkflowElection;
 import io.vanillabp.integration.extension.spi.election.WorkflowLocation;
+import io.vanillabp.integration.extension.spi.election.WorkflowStart;
 import io.vanillabp.integration.extension.spi.resolver.PhaseTwoOutboxResolver;
 import io.vanillabp.integration.extension.spi.resolver.TaskDeliveryLogResolver;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
@@ -307,6 +308,93 @@ public class TheElectionReadsTheStartRowFirstTest {
 
     assertEquals(ADAPTER, election().adapterIdOfWorkflow(MODULE, PROCESS, "4711"));
     assertTrue(adapter.probes.get() > 0, "the row named no configured adapter, so the election asked");
+
+  }
+
+  @Test
+  @DisplayName("The election which never waits answers from the start row")
+  public void theRecordedLocationComesFromTheStartRow() {
+
+    dispatchTheStartOf("4711");
+
+    assertEquals(
+        Optional.of(new WorkflowLocation(ADAPTER, WORKFLOW)),
+        election().recordedLocationOfWorkflow(MODULE, PROCESS, "4711"));
+    assertEquals(0, adapter.probes.get());
+
+  }
+
+  @Test
+  @DisplayName("The election which never waits answers nothing where there is no row, and asks no BPMS")
+  public void withoutARowNothingIsRecorded() {
+
+    // the election asks the BPMS and remembers the answer. A hint like that is no row
+    assertEquals(ADAPTER, election().adapterIdOfWorkflow(MODULE, PROCESS, "4799"));
+    adapter.probes.set(0);
+
+    assertEquals(Optional.empty(), election().recordedLocationOfWorkflow(MODULE, PROCESS, "4799"));
+    assertEquals(0, adapter.probes.get());
+
+  }
+
+  @Test
+  @DisplayName("The election which never waits passes over the row of a dropped adapter, and asks no BPMS")
+  public void aRowOfADroppedAdapterIsNoRecordedLocation() {
+
+    deliveryLog
+        .recordWorkflowStart(
+            TaskDelivery.workflowStart("c7-retired", MODULE, PROCESS, "4711", "old-instance", null, Instant.now()));
+
+    assertEquals(Optional.empty(), election().recordedLocationOfWorkflow(MODULE, PROCESS, "4711"));
+    assertEquals(0, adapter.probes.get());
+
+  }
+
+  @Test
+  @DisplayName("The election which never waits refuses a process nobody serves")
+  public void aProcessNobodyServesHasNoRecordedLocation() {
+
+    assertThrows(
+        IllegalStateException.class,
+        () -> election().recordedLocationOfWorkflow(MODULE, "SomebodyElsesProcess", "4711"));
+
+  }
+
+  @Test
+  @DisplayName("An implementation written before that method answers from the start it knows")
+  public void theDefaultAnswersFromTheStart() {
+
+    final WorkflowElection older = new WorkflowElection() {
+
+      @Override
+      public String adapterIdOfWorkflow(
+          final String workflowModuleId,
+          final String bpmnProcessId,
+          final Object workflowAggregateId) {
+
+        throw new AssertionError("this one may wait");
+
+      }
+
+      @Override
+      public Optional<WorkflowStart> workflowStartOf(
+          final String workflowModuleId,
+          final String bpmnProcessId,
+          final Object workflowAggregateId) {
+
+        return Optional.of(new WorkflowStart(
+            "4711".equals(workflowAggregateId)
+                ? ADAPTER
+                : null, WORKFLOW, null, false));
+
+      }
+
+    };
+
+    assertEquals(
+        Optional.of(new WorkflowLocation(ADAPTER, WORKFLOW)),
+        older.recordedLocationOfWorkflow(MODULE, PROCESS, "4711"));
+    assertEquals(Optional.empty(), older.recordedLocationOfWorkflow(MODULE, PROCESS, "4712"));
 
   }
 

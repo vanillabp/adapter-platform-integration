@@ -315,6 +315,32 @@ public class DeployedProcessVersionsCheck {
 
   }
 
+  /**
+   * Takes the tasks of each held version which is not faded out, while its model is read
+   * anyway.
+   */
+  @FunctionalInterface
+  public interface TasksOfHeldVersions {
+
+    /**
+     * Hands over what the model of ONE held version says about its tasks.
+     *
+     * @param adapterId The adapter ID whose BPMS holds the version
+     * @param workflowModuleId The workflow module ID
+     * @param bpmnProcessId The plain BPMN process ID
+     * @param version The version identifier the BPMS reported
+     * @param tasks The tasks of that version, <code>null</code> if this adapter cannot read the
+     *          model
+     */
+    void read(
+        String adapterId,
+        String workflowModuleId,
+        String bpmnProcessId,
+        String version,
+        Collection<BpmnTaskSpec> tasks);
+
+  }
+
   private final ProcessVersions processVersions;
 
   private final OutfadedProcessVersions outfadedVersions;
@@ -352,6 +378,11 @@ public class DeployedProcessVersionsCheck {
    * which the BPMS gave it. It is absent where no platform wired it.
    */
   private final ElementsTheDeployedVersionLeavesUnserved elementsTheDeployedVersionLeavesUnserved;
+
+  /**
+   * Where the tasks of a held version go. It is absent where nobody asks for them.
+   */
+  private final TasksOfHeldVersions tasksOfHeldVersions;
 
   /**
    * Where a finding which the start survives goes, so that the whole start says it once.
@@ -498,7 +529,7 @@ public class DeployedProcessVersionsCheck {
   }
 
   /**
-   * The full check, which the {@link WorkflowTaskRegistry} builds while it is wired.
+   * The check with every report of its own, but without handing out the tasks of a held version.
    * <p>
    * Every report is optional on purpose. A caller which does not want one hands in
    * <code>null</code> for it. Then the question behind it is not even asked. That matters
@@ -534,6 +565,51 @@ public class DeployedProcessVersionsCheck {
       final ElementsTheDeployedVersionLeavesUnserved elementsTheDeployedVersionLeavesUnserved,
       final io.vanillabp.integration.adapter.migration.startup.StartupFindings findings) {
 
+    this(processVersions, outfadedVersions, unservedTasks, deadHandlers, declaredProcesses, concurrentTokenElements, identifiersOfHeldVersions, itemsAHeldVersionNeverNames, elementsTheDeployedVersionLeavesUnserved, null, findings);
+
+  }
+
+  /**
+   * The full check, which the {@link WorkflowTaskRegistry} builds while it is wired.
+   * <p>
+   * Every report is optional on purpose. A caller which does not want one hands in
+   * <code>null</code> for it. Then the question behind it is not even asked. That matters
+   * here, because asking means reading a model which the BPMS holds.
+   *
+   * @param processVersions What the BPMS reported about their versions
+   * @param outfadedVersions Which versions the operator declared obsolete
+   * @param unservedTasks Which tasks of a held version no method serves
+   * @param deadHandlers Which methods of the module serve nothing worth serving
+   * @param declaredProcesses What the application declared and what was really deployed
+   * @param concurrentTokenElements Where the elements of a held version which can produce a
+   *          second token are judged
+   * @param identifiersOfHeldVersions Where the identifiers of a held version are checked
+   *          against what this deployment scopes the same names to. <code>null</code> where
+   *          no platform wired the name-clash check
+   * @param itemsAHeldVersionNeverNames Where the multi-instance shape of a held version is
+   *          checked against what the methods which serve it read. <code>null</code>
+   *          switches that question off
+   * @param elementsTheDeployedVersionLeavesUnserved Where the elements of the model this start
+   *          deployed are checked against the version which the BPMS gave it.
+   *          <code>null</code> switches that question off
+   * @param tasksOfHeldVersions Where the tasks of each held version go. <code>null</code> if
+   *          nobody asks for them
+   * @param findings Where a finding which the start survives goes
+   */
+  public DeployedProcessVersionsCheck(
+      final ProcessVersions processVersions,
+      final OutfadedProcessVersions outfadedVersions,
+      final UnservedTasks unservedTasks,
+      final DeadHandlers deadHandlers,
+      final DeclaredBpmnProcesses declaredProcesses,
+      final ConcurrentTokenElementsOfHeldVersions concurrentTokenElements,
+      final IdentifiersOfHeldVersions identifiersOfHeldVersions,
+      final ItemsAHeldVersionNeverNames itemsAHeldVersionNeverNames,
+      final ElementsTheDeployedVersionLeavesUnserved elementsTheDeployedVersionLeavesUnserved,
+      final TasksOfHeldVersions tasksOfHeldVersions,
+      final io.vanillabp.integration.adapter.migration.startup.StartupFindings findings) {
+
+    this.tasksOfHeldVersions = tasksOfHeldVersions;
     this.processVersions = processVersions;
     this.outfadedVersions = outfadedVersions;
     this.unservedTasks = unservedTasks;
@@ -635,6 +711,9 @@ public class DeployedProcessVersionsCheck {
       reportIdentifiersOfHeldVersion(
           workflowModuleId, bpmnProcessId, adapterId, version, instanceCounts, catalog);
       final var tasks = catalog.tasksOfVersion(workflowModuleId, bpmnProcessId, version);
+      if (tasksOfHeldVersions != null) {
+        tasksOfHeldVersions.read(adapterId, workflowModuleId, bpmnProcessId, version, tasks);
+      }
       if (tasks == null) {
         reportUnableToReadModels(workflowModuleId, bpmnProcessId, adapterId);
         break;
