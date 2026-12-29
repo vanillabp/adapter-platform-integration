@@ -37,7 +37,8 @@ import java.util.stream.Collectors;
  * <li>The platform shares some values AS text. Their text becomes the value again: an enum
  * from the name of its constant, and every type of {@link TextValueTypes} from the text it
  * travels as. This is the way back for what {@code AggregateSyncSupport} wrote on the way
- * out. So the forms read here are exactly the forms written there.</li>
+ * out. So the forms read here are the forms written there. One form comes on top: a point in
+ * time as FEEL writes it, <code>2026-09-26T08:12:21.785&#64;GMT</code>.</li>
  * <li>Everything else fails, and the message names what was bound and to what. A type of
  * the application's own is such a case. A BPMS carries plain values, and the application
  * builds what its own types mean. A {@link java.util.Calendar} and a
@@ -204,8 +205,8 @@ public final class ValueConversion {
   /**
    * Reads a value back from the text which the way out wrote for it. The platform shares an
    * enum as its name. It shares a value type like a {@link UUID} or a {@link LocalDate} as
-   * the text {@link TextValueTypes} names for it. So the way back reads exactly those forms
-   * and nothing else. A text of another shape is refused, not guessed at.
+   * the text {@link TextValueTypes} names for it. So the way back reads those forms, and a
+   * point in time also in the form of FEEL. A text of another shape is refused, not guessed at.
    *
    * @param text The text the BPMS reported
    * @param target The target type, already unwrapped from a primitive
@@ -238,6 +239,10 @@ public final class ValueConversion {
     }
     try {
       return howItTravels.read().apply(text);
+    } catch (final TextValueTypes.NoSinglePointInTime e) {
+      throw new IllegalStateException(
+          "The value bound to %s cannot be converted to the parameter's type '%s'! %s"
+              .formatted(location, targetType.getName(), e.getMessage()), e);
     } catch (final RuntimeException e) {
       throw new IllegalStateException(
           """

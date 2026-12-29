@@ -1383,6 +1383,12 @@ A text in any other form is refused, and the message shows a text the type does 
 constant name which the model invented is refused too, and the message names the constants the
 enum has. A handler which read such a name would act on a value nobody declared.
 
+A point in time has one form more, and only on the way back. FEEL writes the zone region and no offset,
+`2026-09-26T08:12:21.785@GMT`, where an expression of Camunda 7 writes an ISO text. `Instant`, `Date`,
+`OffsetDateTime` and `ZonedDateTime` read both, so one handler serves both engines. A local time which
+the clock change makes ambiguous is refused, and so is a text without any zone.
+`APointInTimeInTheFormOfFeelTest` holds the forms.
+
 An `Optional` is no type of its own on this way. It is shared as its content, at every depth, and an
 empty one as `null`. `OptionalInt`, `OptionalLong` and `OptionalDouble` do the same. So the checks of a
 model judge the content as well: an `Optional<LocalDate>` is a date to them, and an `Optional` of an
