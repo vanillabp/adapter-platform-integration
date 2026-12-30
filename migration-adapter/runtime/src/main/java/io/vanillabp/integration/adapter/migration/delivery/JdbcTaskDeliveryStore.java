@@ -54,7 +54,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 // see decision 1 in the repository's DECISIONS.md
 @SuppressWarnings("LombokGetterMayBeUsed")
-public class JdbcTaskDeliveryStore {
+public class JdbcTaskDeliveryStore implements WorkflowStartRows {
 
   /**
    * The default name of the table which holds the records, used where the application names
@@ -327,40 +327,51 @@ public class JdbcTaskDeliveryStore {
       WHERE RECORD_KIND = ? AND LAST_SEEN_AT < ?""";
 
   /**
-   * The rows about started workflows whose own retention has passed. It uses LAST_SEEN_AT and
-   * not RECORDED_AT, although both hold the same moment in such a row. Nothing ever moves
-   * LAST_SEEN_AT of a start row. Only a redelivery of an open task does that, and a start row
-   * answers no redelivery. Deleting by the column which the AGE index spans keeps this an
-   * indexed delete and not a scan.
+   * The rows of ended workflows whose period has passed. LAST_SEEN_AT of such a row is the
+   * moment the workflow ended. Deleting by the column which the AGE index spans keeps this an
+   * indexed delete and not a scan. TASK_CLOSED_AT says that the end is known.
    */
-  private static final String DELETE_EXPIRED_WORKFLOW_STARTS = """
+  private static final String DELETE_ENDED_WORKFLOW_STARTS = """
       DELETE FROM %s \
-      WHERE RECORD_KIND = ? AND LAST_SEEN_AT < ?""";
+      WHERE RECORD_KIND = ? AND LAST_SEEN_AT < ? AND TASK_CLOSED_AT IS NOT NULL""";
 
   /**
-   * The rows about started workflows which the sieve is asked about. Where an application
-   * asked for the sieve, they are read instead of deleted. The row limit of one run is
-   * {@link #WORKFLOW_STARTS_SIEVED_PER_RUN}. The next run reaches what this one did not.
+   * The rows about started workflows somebody has to judge. The second placeholder says whether
+   * the end is known.
    */
   private static final String SELECT_EXPIRED_WORKFLOW_STARTS = """
       SELECT DELIVERY_KEY, ADAPTER_ID, WORKFLOW_MODULE_ID, BPMN_PROCESS_ID, AGGREGATE_ID, WORKFLOW_ID, \
       TASK_DEFINITION, BPMN_ELEMENT_ID, TASK_ID, OUTCOME, BPMN_ERROR_CODE, BPMN_ERROR_NAME, RECORDED_AT, \
       TASK_CLOSED_AT, TASK_KIND, RECORD_KIND, PROCESS_VERSION \
       FROM %s \
-      WHERE RECORD_KIND = ? AND LAST_SEEN_AT < ? \
+      WHERE RECORD_KIND = ? AND LAST_SEEN_AT < ? AND TASK_CLOSED_AT IS %s \
       ORDER BY LAST_SEEN_AT ASC""";
 
-  /**
-   * How many rows one sieved run looks at. The sieve costs one read of the application's own
-   * database per row. So a run has an upper limit, instead of taking however many rows
-   * expired while the application was stopped. The next hourly run goes on where this one
-   * stopped, because what it kept is kept, and what it deleted is gone.
-   */
-  private static final int WORKFLOW_STARTS_SIEVED_PER_RUN = 1000;
-
+  // the workflow id is in each of these conditions, because the row may be about a second
+  // workflow of the aggregate by the time a BPMS answered
   private static final String DELETE_WORKFLOW_START = """
       DELETE FROM %s \
-      WHERE DELIVERY_KEY = ?""";
+      WHERE DELIVERY_KEY = ? AND RECORD_KIND = ? AND WORKFLOW_ID = ?""";
+
+  private static final String WORKFLOW_START_SEEN = """
+      UPDATE %s \
+      SET LAST_SEEN_AT = ? \
+      WHERE DELIVERY_KEY = ? AND RECORD_KIND = ? AND WORKFLOW_ID = ? AND TASK_CLOSED_AT IS NULL \
+      AND LAST_SEEN_AT < ?""";
+
+  private static final String RECORD_THE_END_OF_A_WORKFLOW = """
+      UPDATE %s \
+      SET TASK_CLOSED_AT = ?, LAST_SEEN_AT = ? \
+      WHERE DELIVERY_KEY = ? AND RECORD_KIND = ? AND TASK_CLOSED_AT IS NULL AND WORKFLOW_ID = ?""";
+
+  /**
+   * The same for a BPMS which does not name the workflow which ended. A row written after the
+   * end belongs to a later workflow of the aggregate.
+   */
+  private static final String RECORD_THE_END_OF_AN_UNNAMED_WORKFLOW = """
+      UPDATE %s \
+      SET TASK_CLOSED_AT = ?, LAST_SEEN_AT = ? \
+      WHERE DELIVERY_KEY = ? AND RECORD_KIND = ? AND TASK_CLOSED_AT IS NULL AND RECORDED_AT <= ?""";
 
   /**
    * What a SECOND workflow of one aggregate writes. The row is keyed by the aggregate and the
@@ -372,11 +383,13 @@ public class JdbcTaskDeliveryStore {
    * LAST_SEEN_AT moves with it, and the period of a start row counts from it. The row is
    * about the workflow which runs now, so its age is the age of that workflow.
    * PROCESS_VERSION moves as well, also to empty. A version of the workflow which ended says
-   * nothing about the one which runs now.
+   * nothing about the one which runs now. TASK_CLOSED_AT is emptied, because the end of the
+   * earlier workflow is not the end of this one.
    */
   private static final String REPLACE_WORKFLOW_START = """
       UPDATE %s \
-      SET WORKFLOW_ID = ?, ADAPTER_ID = ?, RECORDED_AT = ?, LAST_SEEN_AT = ?, PROCESS_VERSION = ? \
+      SET WORKFLOW_ID = ?, ADAPTER_ID = ?, RECORDED_AT = ?, LAST_SEEN_AT = ?, PROCESS_VERSION = ?, \
+      TASK_CLOSED_AT = NULL \
       WHERE DELIVERY_KEY = ? AND RECORD_KIND = ? \
       AND (WORKFLOW_ID IS NULL OR WORKFLOW_ID <> ?)""";
 
@@ -412,9 +425,17 @@ public class JdbcTaskDeliveryStore {
 
   private final String deleteExpiredDeliveries;
 
-  private final String deleteExpiredWorkflowStarts;
+  private final String deleteEndedWorkflowStarts;
 
   private final String selectExpiredWorkflowStarts;
+
+  private final String selectExpiredEndedWorkflowStarts;
+
+  private final String workflowStartSeen;
+
+  private final String recordTheEndOfAWorkflow;
+
+  private final String recordTheEndOfAnUnnamedWorkflow;
 
   private final String deleteWorkflowStart;
 
@@ -462,8 +483,12 @@ public class JdbcTaskDeliveryStore {
     this.closeTask = CLOSE_TASK.formatted(tableName);
     this.touchDelivery = TOUCH_DELIVERY.formatted(tableName);
     this.deleteExpiredDeliveries = DELETE_EXPIRED_DELIVERIES.formatted(tableName);
-    this.deleteExpiredWorkflowStarts = DELETE_EXPIRED_WORKFLOW_STARTS.formatted(tableName);
-    this.selectExpiredWorkflowStarts = SELECT_EXPIRED_WORKFLOW_STARTS.formatted(tableName);
+    this.deleteEndedWorkflowStarts = DELETE_ENDED_WORKFLOW_STARTS.formatted(tableName);
+    this.selectExpiredWorkflowStarts = SELECT_EXPIRED_WORKFLOW_STARTS.formatted(tableName, "NULL");
+    this.selectExpiredEndedWorkflowStarts = SELECT_EXPIRED_WORKFLOW_STARTS.formatted(tableName, "NOT NULL");
+    this.workflowStartSeen = WORKFLOW_START_SEEN.formatted(tableName);
+    this.recordTheEndOfAWorkflow = RECORD_THE_END_OF_A_WORKFLOW.formatted(tableName);
+    this.recordTheEndOfAnUnnamedWorkflow = RECORD_THE_END_OF_AN_UNNAMED_WORKFLOW.formatted(tableName);
     this.deleteWorkflowStart = DELETE_WORKFLOW_START.formatted(tableName);
     this.replaceWorkflowStart = REPLACE_WORKFLOW_START.formatted(tableName);
     this.addTheVersionOfAWorkflowStart = ADD_THE_VERSION_OF_A_WORKFLOW_START.formatted(tableName);
@@ -633,6 +658,7 @@ public class JdbcTaskDeliveryStore {
    * @param workflowId The BPMS' own id of the workflow
    * @return The open records, oldest first
    */
+  @Override
   public List<TaskDelivery> openTasksOfWorkflow(
       final String workflowModuleId,
       final String workflowId) {
@@ -1067,99 +1093,145 @@ public class JdbcTaskDeliveryStore {
 
   }
 
-  /**
-   * Deletes the rows about started workflows whose own retention has passed. The same hourly
-   * run which deletes the expired deliveries calls it, with a period of its own. Such a row
-   * is read for as long as somebody may ask which workflow an aggregate belongs to, and that
-   * is longer than the workflow itself.
-   * <p>
-   * Without a sieve this is one indexed DELETE. With a sieve, the expired rows are read first
-   * and the sieve is asked for each row. That costs a read of the application's own database
-   * per row. That is why an application has to switch it on, and does not find it on (see
-   * {@link io.vanillabp.integration.spi.WorkflowStartSieve}). A row which the sieve keeps
-   * simply stays where it is and is offered again at the next run.
-   * <p>
-   * A failure is swallowed, like the one of the deliveries. It costs disk space, and the
-   * next run tries again.
-   *
-   * @param retention How long the row about a started workflow is kept
-   * @param sieve What decides per row whether it may go, or <code>null</code> to delete every
-   *          expired row
-   * @return The number of rows deleted
-   */
-  public int deleteExpiredWorkflowStarts(
-      final Duration retention,
-      final io.vanillabp.integration.spi.WorkflowStartSieve sieve) {
+  @Override
+  public int deleteEndedWorkflowStarts(
+      final Instant seenBefore) {
 
-    final var expiredBefore = Instant.now().minus(retention);
+    return changeRows("delete the rows about ended workflows", deleteEndedWorkflowStarts, statement -> {
+      statement.setString(1, WORKFLOW_START);
+      UtcTimestamps.write(statement, 2, seenBefore);
+    });
+
+  }
+
+  @Override
+  public List<TaskDelivery> expiredWorkflowStarts(
+      final Instant seenBefore,
+      final boolean ended,
+      final int limit) {
+
     Connection connection = null;
     try {
       connection = connectionAccess.acquire();
-      if (sieve == null) {
-        try (var statement = connection.prepareStatement(deleteExpiredWorkflowStarts)) {
-          statement.setString(1, WORKFLOW_START);
-          UtcTimestamps.write(statement, 2, expiredBefore);
-          return statement.executeUpdate();
+      final var expired = new java.util.ArrayList<TaskDelivery>();
+      try (var statement = connection
+          .prepareStatement(ended
+              ? selectExpiredEndedWorkflowStarts
+              : selectExpiredWorkflowStarts)) {
+        statement.setMaxRows(limit);
+        statement.setString(1, WORKFLOW_START);
+        UtcTimestamps.write(statement, 2, seenBefore);
+        try (var resultSet = statement.executeQuery()) {
+          while (resultSet.next()) {
+            expired.add(readRecord(resultSet));
+          }
         }
       }
-      return deleteWhatTheSieveLetsGo(connection, expiredBefore, sieve);
+      return expired;
     } catch (final SQLException e) {
-      log
-          .warn(
-              "Could not clean up the expired rows about started workflows of table '{}'",
-              tableName,
-              e);
-      return 0;
+      throw new RuntimeException(
+          "Could not read the rows about started workflows whose period passed from table '%s'!"
+              .formatted(tableName), e);
     } finally {
       release(connection);
     }
 
   }
 
-  /**
-   * Reads the expired rows about started workflows, asks the sieve about each of them, and
-   * deletes the ones it lets go, as one JDBC batch.
-   *
-   * @param connection The connection of this run
-   * @param expiredBefore A row has to be older than this moment
-   * @param sieve What decides per row
-   * @return The number of rows deleted
-   */
-  private int deleteWhatTheSieveLetsGo(
-      final Connection connection,
-      final Instant expiredBefore,
-      final io.vanillabp.integration.spi.WorkflowStartSieve sieve) throws SQLException {
+  @Override
+  public boolean workflowStartSeen(
+      final TaskDelivery row,
+      final Instant seenBefore,
+      final Instant seenAt) {
 
-    final var expired = new java.util.ArrayList<TaskDelivery>();
-    try (var statement = connection.prepareStatement(selectExpiredWorkflowStarts)) {
-      statement.setMaxRows(WORKFLOW_STARTS_SIEVED_PER_RUN);
-      statement.setString(1, WORKFLOW_START);
-      UtcTimestamps.write(statement, 2, expiredBefore);
-      try (var resultSet = statement.executeQuery()) {
-        while (resultSet.next()) {
-          expired.add(readRecord(resultSet));
-        }
+    return changeRows("keep the row about a started workflow", workflowStartSeen, statement -> {
+      UtcTimestamps.write(statement, 1, seenAt);
+      statement.setString(2, row.deliveryKey());
+      statement.setString(3, WORKFLOW_START);
+      statement.setString(4, row.workflowId());
+      UtcTimestamps.write(statement, 5, seenBefore);
+    }) > 0;
+
+  }
+
+  @Override
+  public boolean recordWorkflowEnd(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String workflowAggregateId,
+      final String workflowId,
+      final Instant endedAt) {
+
+    return changeRows(
+        "write down the end of a workflow",
+        workflowId == null
+            ? recordTheEndOfAnUnnamedWorkflow
+            : recordTheEndOfAWorkflow,
+        statement -> {
+          UtcTimestamps.write(statement, 1, endedAt);
+          UtcTimestamps.write(statement, 2, endedAt);
+          statement
+              .setString(
+                  3,
+                  io.vanillabp.integration.spi.WorkflowStartKey
+                      .of(workflowModuleId, bpmnProcessId, workflowAggregateId));
+          statement.setString(4, WORKFLOW_START);
+          if (workflowId == null) {
+            UtcTimestamps.write(statement, 5, endedAt);
+          } else {
+            statement.setString(5, workflowId);
+          }
+        }) > 0;
+
+  }
+
+  @Override
+  public int deleteWorkflowStart(
+      final TaskDelivery row) {
+
+    return changeRows("delete the row about a started workflow", deleteWorkflowStart, statement -> {
+      statement.setString(1, row.deliveryKey());
+      statement.setString(2, WORKFLOW_START);
+      statement.setString(3, row.workflowId());
+    });
+
+  }
+
+  /**
+   * Fills the parameters of one statement.
+   */
+  @FunctionalInterface
+  private interface Parameters {
+
+    void set(
+        java.sql.PreparedStatement statement) throws SQLException;
+
+  }
+
+  /**
+   * Runs one statement on a connection of its own.
+   *
+   * @param purpose What the statement is for, as the failure names it
+   * @param sql The statement
+   * @param parameters Fills its parameters
+   * @return The number of rows changed
+   */
+  private int changeRows(
+      final String purpose,
+      final String sql,
+      final Parameters parameters) {
+
+    Connection connection = null;
+    try {
+      connection = connectionAccess.acquire();
+      try (var statement = connection.prepareStatement(sql)) {
+        parameters.set(statement);
+        return statement.executeUpdate();
       }
-    }
-    final var mayGo = expired
-        .stream()
-        .filter(row -> Boolean.TRUE.equals(sieve.mayBeDeleted(row)))
-        .map(TaskDelivery::deliveryKey)
-        .toList();
-    if (mayGo.isEmpty()) {
-      return 0;
-    }
-    try (var statement = connection.prepareStatement(deleteWorkflowStart)) {
-      for (final var deliveryKey : mayGo) {
-        statement.setString(1, deliveryKey);
-        statement.addBatch();
-      }
-      final var deleted = statement.executeBatch();
-      var count = 0;
-      for (final var rows : deleted) {
-        count += Math.max(rows, 0);
-      }
-      return count;
+    } catch (final SQLException e) {
+      throw new RuntimeException("Could not %s in table '%s'!".formatted(purpose, tableName), e);
+    } finally {
+      release(connection);
     }
 
   }

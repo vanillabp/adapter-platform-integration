@@ -311,7 +311,9 @@ public final class PhaseTwoRouter {
                   : ", planned by activation '%s'".formatted(activationId));
       try {
         dispatchRepeatingACollision(dispatch, call, previouslyAttempted, runner);
+        theDispatchIsOver(call, true);
       } catch (final RuntimeException e) {
+        theDispatchIsOver(call, false);
         // the class of the failure and not its message. A BPMS may repeat a value of the
         // application in its answer. The store logs the failure itself
         DebugTrail.step(CoreStep.DISPATCH_FAILED, "{}", e.getClass().getName());
@@ -421,6 +423,23 @@ public final class PhaseTwoRouter {
 
     final var factor = 0.5 + java.util.concurrent.ThreadLocalRandom.current().nextDouble();
     return java.time.Duration.ofMillis(Math.round(pause.toMillis() * factor));
+
+  }
+
+  /**
+   * Tells the process service of a call that its dispatch is over, see
+   * {@link MigrationProcessService#theDispatchIsOver(String, boolean)}. A call of an extension
+   * may belong to no process service.
+   */
+  private void theDispatchIsOver(
+      final PhaseTwoCall call,
+      final boolean succeeded) {
+
+    final var processService = registrations
+        .get(new RegistrationKey(call.workflowModuleId(), call.bpmnProcessId()));
+    if (processService != null) {
+      processService.theDispatchIsOver(call.workflowAggregateId(), succeeded);
+    }
 
   }
 

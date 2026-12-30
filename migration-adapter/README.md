@@ -2098,7 +2098,7 @@ which only wants the id reads it through `WorkflowElection#workflowIdOf`, which 
 ##### How long a start row is kept
 
 `vanillabp.delivery.workflow-start-retention` decides it, thirty days by default, counted from the
-start. It is a period of its own and not `vanillabp.delivery.retention`, because the two are about
+end of the workflow. It is a period of its own and not `vanillabp.delivery.retention`, because the two are about
 different things. A delivery row may go as soon as nobody can repeat that delivery. A start row is
 read as long as somebody may ask which workflow an aggregate belongs to, and that lasts longer than
 the workflow. Changes to an aggregate keep arriving after its workflow ended: from the
@@ -2110,10 +2110,49 @@ no longer known. A caller which wanted to report a changed aggregate then finds 
 report is dropped without a word. `0` keeps the rows for good. It is read only for the whole
 application, like the retention next to it, and for the same reason.
 
-The deletion counts by `LAST_SEEN_AT`, although in such a row that column holds the same moment as
-`RECORDED_AT`. Nothing ever moves it there: only a redelivery of an open task does that, and a
-start row answers no redelivery. Deleting by the column which the `_AGE` index covers keeps this an
-indexed delete and not a scan. So the period needs no index of its own.
+The period counts by `LAST_SEEN_AT`, the column which the `_AGE` index covers. `RECORDED_AT` stays the
+moment of the start. Extensions read it. `TASK_CLOSED_AT` holds the end of the workflow and is empty
+while nobody knows of one. In a delivery row the same column holds the completion of the task. So no
+column had to be added, and the rows of 2.0 take the same path as every other row.
+
+VanillaBP learns the end in one of these ways, and then it never asks the BPMS about that workflow:
+
+- An adapter reports it to `WorkflowEndedInvoker`. It does so wherever somebody wants the end: an
+  `@WorkflowEnded` method, `release-on-workflow-end`, or the release of the election hints. An embedded
+  BPMS ends the workflow in the transaction which runs, so the end is written in it. For a remote
+  BPMS it is written after the work of the application, in a transaction of its own. A failure there
+  must not end the transaction of the application (decision 131).
+- An extension which listens at the BPMS itself reports it through `WorkflowElection#reportWorkflowEnd`.
+
+A short workflow may end while its start is still being dispatched. Then there is no row yet.
+`MigrationProcessService` keeps the end until the dispatch is over and writes it then.
+
+Without a known end, `ExpiredWorkflowStarts` judges the row once its period passed. An open task in the
+log proves that the workflow runs. Otherwise the adapter of the row is asked with the id of the
+workflow. The answers:
+
+|                                        Answer                                        |                   What happens to the row                    |
+|--------------------------------------------------------------------------------------|--------------------------------------------------------------|
+| it runs                                                                              | it stays, and the question comes again after another period  |
+| it ended                                                                             | this moment counts as its end, and there is no more question |
+| the BPMS does not know it                                                            | it is deleted                                                |
+| no answer: the BPMS is unreachable, the adapter is gone, or it cannot find workflows | it stays, and the question comes again after a day           |
+
+The cleanup runs on every node, once an hour and only where something was recorded. While the
+application starts, only the part runs which asks no BPMS, because no adapter is ready then. The first
+run which may ask follows five minutes later. Before a node asks
+about a row it moves `LAST_SEEN_AT`, under the condition that nobody else did. So one node asks. No
+connection and no transaction is open while the BPMS is asked. A BPMS which does not answer is asked
+once per run, and its other rows are put off for a day as well. One run looks at a thousand rows at most.
+Every write names the id of the workflow, because the aggregate may have started a second one meanwhile.
+
+An adapter whose `canLocateWorkflows` is `false` cannot answer, so its rows stay until the end is
+reported. A `TaskDeliveryLog` of an application does not take part. It keeps its rows as it did, because
+`recordWorkflowEnd` has a default which writes nothing.
+
+`TheRowOfAStartedWorkflowIsKeptFromItsEndTest` holds all of it: in this module against the relational
+store, and with each platform for the relational and the MongoDB store. The decision is
+`DECISIONS.pending/the-row-of-a-started-workflow-is-kept-from-its-end.md`.
 
 ##### The aggregate as a second sieve
 
@@ -2121,6 +2160,8 @@ A period is a guess. The exact question is whether anybody can still ask about t
 application's own persistence answers it: `AggregatePersistenceAware#loadById` returns the
 aggregate or `null`. `vanillabp.delivery.keep-workflow-start-while-aggregate-exists` switches that
 question on. Then a row past its period is deleted only where the aggregate is gone.
+It comes on top of the period and the question to the BPMS. Where the BPMS does not know the workflow
+and the aggregate still exists, that moment counts as the end, so the BPMS is not asked again.
 
 - The path from a row to a persistence goes through
   `PhaseTwoRouter#processServiceOf(module, process)`. Both platforms register every process

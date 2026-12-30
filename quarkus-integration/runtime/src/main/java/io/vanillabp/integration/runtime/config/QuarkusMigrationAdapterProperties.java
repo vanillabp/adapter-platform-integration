@@ -979,7 +979,7 @@ public interface QuarkusMigrationAdapterProperties {
     Optional<String> retention();
 
     /**
-     * How long the row about a started workflow is kept, counted from the start. It is read
+     * How long the row about a started workflow is kept, counted from the end of the workflow. It is read
      * GLOBALLY only, under <code>vanillabp.delivery.workflow-start-retention</code>. The
      * default is thirty days, see the core's
      * {@link io.vanillabp.integration.adapter.migration.config.DeliveryProperties#getWorkflowStartRetention()}.

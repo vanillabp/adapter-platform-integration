@@ -113,7 +113,8 @@ public class TheIdentityRowOfABpmsTest {
     store.record(identity("cluster-1", Instant.now().minus(Duration.ofDays(400))));
 
     store.deleteExpired(Duration.ofDays(7));
-    store.deleteExpiredWorkflowStarts(Duration.ofDays(7), null);
+    new io.vanillabp.integration.adapter.migration.delivery.ExpiredWorkflowStarts(() -> null, null)
+        .cleanUp(store, Duration.ofDays(7));
 
     assertEquals("cluster-1", testee.bpmsIdentityOf(ADAPTER, MODULE, PROCESS).orElseThrow().workflowId());
 

@@ -160,7 +160,7 @@ public class DeliveryProperties {
       + ".retention";
 
   /**
-   * How long the row about a started workflow is kept, counted from the start.
+   * How long the row about a started workflow is kept, counted from the end of the workflow.
    * <p>
    * That row says to which workflow of the BPMS a workflow aggregate belongs. It is read for
    * as long as somebody may ask, and that is LONGER than the workflow runs. Changes to an
@@ -176,6 +176,10 @@ public class DeliveryProperties {
    * {@link #keepWorkflowStartWhileAggregateExists} is the exact answer for an installation
    * which wants one. {@link Duration#ZERO} keeps the rows for good. An application whose
    * aggregates live forever says so that way.
+   * <p>
+   * VanillaBP is not told the end of every workflow. Where it does not know one, it asks the
+   * BPMS once the period passed since the start, and again after every further period while the
+   * workflow runs. A workflow whose end was reported is never asked about.
    * <p>
    * It is only read for the whole application, like {@link #retention}, and for the same
    * reason.
@@ -282,7 +286,7 @@ public class DeliveryProperties {
   public static final String DEFAULT_WORKFLOW_START_RETENTION_ISO = "P30D";
 
   /**
-   * The default of {@link #workflowStartRetention}: thirty days after the workflow started.
+   * The default of {@link #workflowStartRetention}: thirty days after the workflow ended.
    */
   public static final Duration DEFAULT_WORKFLOW_START_RETENTION = Duration
       .parse(DEFAULT_WORKFLOW_START_RETENTION_ISO);
@@ -338,7 +342,7 @@ public class DeliveryProperties {
     private Duration retention;
 
     /**
-     * How long the row about a started workflow is kept, counted from the start (see
+     * How long the row about a started workflow is kept, counted from the end of the workflow (see
      * {@link DeliveryProperties#workflowStartRetention}).
      */
     private Duration workflowStartRetention;
@@ -437,7 +441,7 @@ public class DeliveryProperties {
     }
 
     /**
-     * How long the row about a started workflow is kept, counted from the start (see
+     * How long the row about a started workflow is kept, counted from the end of the workflow (see
      * {@link DeliveryProperties#workflowStartRetention}).
      *
      * @param workflowStartRetention The value of
@@ -724,7 +728,7 @@ public class DeliveryProperties {
   }
 
   /**
-   * How long the row about a started workflow is kept, counted from the start (see
+   * How long the row about a started workflow is kept, counted from the end of the workflow (see
    * {@link #workflowStartRetention}).
    *
    * @return The value of {@link #workflowStartRetention}
@@ -736,7 +740,7 @@ public class DeliveryProperties {
   }
 
   /**
-   * How long the row about a started workflow is kept, counted from the start (see
+   * How long the row about a started workflow is kept, counted from the end of the workflow (see
    * {@link #workflowStartRetention}).
    *
    * @param workflowStartRetention The value of {@link #workflowStartRetention}

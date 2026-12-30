@@ -300,4 +300,29 @@ public interface WorkflowElection {
 
   }
 
+  /**
+   * Tells VanillaBP that a workflow ended. Call it if your extension hears of the end by itself,
+   * for example through a listener of its own at the BPMS. VanillaBP keeps the id of the workflow
+   * for <code>vanillabp.delivery.workflow-start-retention</code> after its end. Once it was told
+   * the end, it never asks the BPMS whether that workflow still runs.
+   * <p>
+   * If a transaction is active, the end is written in it. So call it inside the transaction which
+   * ends the workflow, if your BPMS has one. A second report of the same end changes nothing, and
+   * neither does one about a workflow VanillaBP does not know. The default ignores the report.
+   *
+   * @param workflowModuleId The workflow module of the workflow
+   * @param bpmnProcessId The plain BPMN process id of the workflow
+   * @param workflowAggregateId The id of the workflow aggregate
+   * @param workflowId The BPMS' own id of the workflow, or <code>null</code> if you do not know it
+   * @param endedAt When the workflow ended
+   */
+  default void reportWorkflowEnd(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final Object workflowAggregateId,
+      final String workflowId,
+      final java.time.Instant endedAt) {
+
+  }
+
 }

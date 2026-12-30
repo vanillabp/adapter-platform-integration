@@ -1012,6 +1012,36 @@ public final class DeliveryRecords {
   }
 
   /**
+   * Writes the end of a workflow into the row about its start. The row is kept for its period
+   * from then on, and the BPMS is not asked about this workflow any more.
+   * <p>
+   * The row may be under each process id this workflow service serves, because the process may
+   * have been renamed while the workflow ran.
+   *
+   * @param workflowAggregateId The workflow aggregate of the workflow
+   * @param workflowId The BPMS' own id of the workflow, <code>null</code> where the BPMS did not
+   *          name it
+   * @param endedAt When it ended
+   */
+  void recordWorkflowEnd(
+      final Object workflowAggregateId,
+      final String workflowId,
+      final Instant endedAt) {
+
+    final var deliveryLog = resolveLog();
+    if (deliveryLog == null) {
+      return;
+    }
+    for (final var servedId : bpmnProcessIdsToReadUnder) {
+      if (deliveryLog
+          .recordWorkflowEnd(workflowModuleId, servedId, workflowAggregateId.toString(), workflowId, endedAt)) {
+        return;
+      }
+    }
+
+  }
+
+  /**
    * Whether an ended workflow of this BPMN process releases the records of its processed task
    * deliveries (<code>vanillabp.delivery.release-on-workflow-end</code>, which can be set per
    * workflow module).

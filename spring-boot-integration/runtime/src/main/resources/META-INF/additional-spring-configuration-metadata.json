@@ -210,7 +210,7 @@
     {
       "name": "vanillabp.delivery.workflow-start-retention",
       "type": "java.time.Duration",
-      "description": "How long the row about a started workflow is kept, counted from the start. That row says which workflow of the BPMS a workflow aggregate belongs to, and it is read for longer than the workflow runs: changes to an aggregate keep arriving after its workflow ended, and each of them may want to name the workflow. When the period passed, the id is not known any more, so such a report finds no id and is dropped without a word. 'PT0S' keeps the rows for good. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "description": "How long the row about a started workflow is kept, counted from the end of the workflow. Where VanillaBP was not told the end, it asks the BPMS once the period passed since the start, and keeps the row while the workflow runs. That row says which workflow of the BPMS a workflow aggregate belongs to, and it is read for longer than the workflow runs: changes to an aggregate keep arriving after its workflow ended, and each of them may want to name the workflow. When the period passed, the id is not known any more, so such a report finds no id and is dropped without a word. 'PT0S' keeps the rows for good. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
       "defaultValue": "P30D"
     },
     {

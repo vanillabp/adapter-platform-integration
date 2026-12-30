@@ -2007,6 +2007,150 @@ public class MigrationProcessService<A> {
   }
 
   /**
+   * The workflow aggregates whose start is dispatched at the moment, each with the end of the
+   * workflow if it was reported before the dispatch is over. An engine in the same process may
+   * run a short workflow to its end while the adapter starts it. A remote one may report the end
+   * before the transaction of the dispatch committed. In both cases there is no row yet which
+   * could take the end.
+   */
+  private final Map<String, java.util.concurrent.atomic.AtomicReference<ReportedEnd>> startsBeingDispatched = new ConcurrentHashMap<>();
+
+  private record ReportedEnd(
+                             String workflowId) {
+  }
+
+  /**
+   * Says that a dispatch is over. Where it started a workflow which has ended meanwhile, the end
+   * is written into the row which the dispatch wrote. The router calls it after every dispatch,
+   * outside of the transaction it opened.
+   *
+   * @param workflowAggregateId The workflow aggregate of the dispatched call, or <code>null</code>
+   * @param succeeded Whether the dispatch wrote what it had to write
+   */
+  void theDispatchIsOver(
+      final String workflowAggregateId,
+      final boolean succeeded) {
+
+    final var reported = workflowAggregateId == null
+        ? null
+        : startsBeingDispatched.remove(workflowAggregateId);
+    final var end = reported == null
+        ? null
+        : reported.get();
+    if (succeeded && (end != null)) {
+      // the row is younger than the end. So this moment is taken, or an end without the id of
+      // its workflow would look like the one of an earlier workflow
+      writeDownTheWorkflowEnd(workflowAggregateId, end.workflowId(), Instant.now());
+    }
+
+  }
+
+  /**
+   * Writes the end of a workflow into the row about its start, inside the transaction which runs
+   * on this thread.
+   *
+   * @param workflowAggregateId The workflow aggregate of the workflow
+   * @param workflowId The BPMS' own id of the workflow, <code>null</code> where it is not known
+   * @param endedAt When the workflow ended
+   */
+  private void recordWorkflowEnd(
+      final Object workflowAggregateId,
+      final String workflowId,
+      final Instant endedAt) {
+
+    if (workflowAggregateId == null) {
+      return;
+    }
+    final var startBeingDispatched = startsBeingDispatched.get(workflowAggregateId.toString());
+    if (startBeingDispatched != null) {
+      // before the row is looked for. So either the row is there, or the dispatch finds this
+      startBeingDispatched.set(new ReportedEnd(workflowId));
+    }
+    deliveryRecords
+        .recordWorkflowEnd(
+            workflowAggregateId,
+            workflowId,
+            endedAt == null
+                ? Instant.now()
+                : endedAt);
+
+  }
+
+  /**
+   * Writes down that a workflow ended. It takes the transaction which runs, or one of its own. An
+   * embedded BPMS ends a workflow in a transaction. If that rolls back, the workflow has not
+   * ended, and the end is not written either.
+   * <p>
+   * A failure does not reach the caller, unless it ended the caller's transaction. The row is only
+   * a hint, and without the end in it the BPMS is asked one day.
+   *
+   * @param workflowAggregateId The workflow aggregate of the workflow
+   * @param workflowId The BPMS' own id of the workflow, <code>null</code> where it is not known
+   * @param endedAt When the workflow ended
+   */
+  public void writeDownTheWorkflowEnd(
+      final Object workflowAggregateId,
+      final String workflowId,
+      final Instant endedAt) {
+
+    final Supplier<Void> work = () -> {
+      recordWorkflowEnd(workflowAggregateId, workflowId, endedAt);
+      return null;
+    };
+    final var runner = getTransactionRunner(null);
+    final var joins = (runner != null) && runner.isTransactionActive();
+    try {
+      if (runner == null) {
+        work.get();
+      } else if (joins) {
+        runner.inCurrent(work);
+      } else {
+        runner.requireNew(work);
+      }
+    } catch (final RuntimeException e) {
+      if (joins && io.vanillabp.integration.adapter.migration.transaction.TransactionLoss.endedTheTransaction(e)) {
+        throw e;
+      }
+      log.debug(
+          "The end of the workflow of aggregate '{}' (BPMN process '{}' of workflow module '{}') could not be "
+              + "written down - its BPMS is asked whether it ended once the row about its start gets old",
+          workflowAggregateId,
+          bpmnProcessId,
+          workflowModuleId,
+          e);
+    }
+
+  }
+
+  /**
+   * Asks the adapter which a start row names whether that workflow still runs. The cleanup of the
+   * start rows calls it, on a thread and without a transaction.
+   *
+   * @param workflowStart The row
+   * @return What the BPMS knows about the workflow, or <code>null</code> where this application
+   *         has no such adapter any more, or where the adapter cannot find workflows at all
+   */
+  public WorkflowAwareness awarenessOfRecordedWorkflow(
+      final TaskDelivery workflowStart) {
+
+    final var adapter = Stream
+        .concat(adapterProcessServices.stream(), deploymentAdapterProcessServices.stream())
+        .filter(candidate -> candidate.getAdapterId().equals(workflowStart.adapterId()))
+        .findFirst()
+        .orElse(null);
+    if ((adapter == null) || !adapter.canLocateWorkflows()) {
+      return null;
+    }
+    return adapter
+        .awarenessOfWorkflow(
+            workflowScope(),
+            aggregatePersistenceSupport,
+            convertAggregateId(workflowStart.workflowAggregateId()),
+            workflowStart.workflowId());
+
+  }
+
+  /**
    * Phase two of an operation which STARTS a workflow. The adapter elected in phase one was
    * persisted with the outbox entry, and it is used here. It is not elected again from the
    * priorities of that later moment. If the entry was dispatched before (a recovered or
@@ -2051,6 +2195,8 @@ public class MigrationProcessService<A> {
       DebugTrail.step(CoreStep.DISPATCH_SKIPPED, "an earlier attempt started the workflow already");
       return;
     }
+    startsBeingDispatched
+        .put(workflowAggregateId.toString(), new java.util.concurrent.atomic.AtomicReference<>());
     // where the adapter says which workflow it created, this is the one moment when anybody
     // ever learns it. Phase two returns nothing, and the instance was created on the other
     // side of the commit. The version of the process definition comes along where the

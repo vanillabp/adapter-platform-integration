@@ -78,13 +78,19 @@ import java.time.Instant;
  *          BPMS keeps redelivering a task, the answer comes from the record written when the
  *          handler ran. So the difference between that moment and now IS the age of the
  *          open task. Only a task nobody will ever complete keeps growing older. See
- *          <code>vanillabp.delivery.max-task-age</code>
+ *          <code>vanillabp.delivery.max-task-age</code>.
+ *          In the row about the start of a workflow it is the moment of the start, and it stays
+ *          that. Neither the cleanup nor the end of the workflow moves it. Only a second workflow
+ *          of the same aggregate replaces it, with its own start
  * @param taskClosedAt When the completion or cancellation of this task by the application
  *          reached the BPMS. It is <code>null</code> as long as the task is still open. It
  *          is written after phase two succeeded, and not when the caller asked. Between the
  *          two the task is still open, and its redeliveries still renew the lock of the BPMS
  *          on it. Once it is set, a second completion of the same task does nothing except
- *          log a warning, as it always did, and no BPMS has to be asked for that either
+ *          log a warning, as it always did, and no BPMS has to be asked for that either.
+ *          In the row about the start of a workflow it is the moment that workflow ended, and
+ *          <code>null</code> while nobody told VanillaBP of an end. See
+ *          {@link TaskDeliveryLog#recordWorkflowEnd}
  * @param taskKind Which kind of task {@link #taskId()} is the id of, as the delivering
  *          adapter named it: <code>TASK</code> for a task the application works off,
  *          <code>USER_TASK</code> for a user task a person works off (the names of

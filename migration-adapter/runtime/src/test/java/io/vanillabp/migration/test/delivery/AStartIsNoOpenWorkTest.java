@@ -114,6 +114,15 @@ public class AStartIsNoOpenWorkTest {
 
   }
 
+  private int cleanUpWorkflowStarts(
+      final Duration period,
+      final io.vanillabp.integration.spi.WorkflowStartSieve sieve) {
+
+    return new io.vanillabp.integration.adapter.migration.delivery.ExpiredWorkflowStarts(() -> null, sieve)
+        .cleanUp(store, period);
+
+  }
+
   @Test
   @DisplayName("The open tasks of an aggregate leave the start of its workflow out")
   public void theOpenTasksOfAnAggregateLeaveTheStartOut() {
@@ -268,10 +277,13 @@ public class AStartIsNoOpenWorkTest {
         "the open task expired and the start did not, although both are older than seven days");
     assertTrue(testee.workflowStartOf(MODULE, PROCESS, AGGREGATE).isPresent());
 
-    assertEquals(0, store.deleteExpiredWorkflowStarts(Duration.ofDays(30), null));
+    // the period of the start counts from the end of the workflow, which was ten days ago as well
+    store.recordWorkflowEnd(MODULE, PROCESS, AGGREGATE, "instance-4711", Instant.now().minus(Duration.ofDays(10)));
+
+    assertEquals(0, cleanUpWorkflowStarts(Duration.ofDays(30), null));
     assertTrue(testee.workflowStartOf(MODULE, PROCESS, AGGREGATE).isPresent());
 
-    assertEquals(1, store.deleteExpiredWorkflowStarts(Duration.ofDays(7), null));
+    assertEquals(1, cleanUpWorkflowStarts(Duration.ofDays(7), null));
     assertTrue(testee.workflowStartOf(MODULE, PROCESS, AGGREGATE).isEmpty());
 
   }
@@ -281,17 +293,18 @@ public class AStartIsNoOpenWorkTest {
   public void theSieveDecidesPastThePeriod() {
 
     givenAStartedWorkflow("instance-4711", Instant.now().minus(Duration.ofDays(40)));
+    store.recordWorkflowEnd(MODULE, PROCESS, AGGREGATE, "instance-4711", Instant.now().minus(Duration.ofDays(35)));
 
     assertEquals(
         0,
-        store.deleteExpiredWorkflowStarts(Duration.ofDays(30), row -> false),
+        cleanUpWorkflowStarts(Duration.ofDays(30), row -> false),
         "an aggregate which is still there keeps the row past the period");
     assertEquals(
         0,
-        store.deleteExpiredWorkflowStarts(Duration.ofDays(30), row -> null),
+        cleanUpWorkflowStarts(Duration.ofDays(30), row -> null),
         "a sieve which cannot say keeps the row rather than deleting it on a guess");
 
-    assertEquals(1, store.deleteExpiredWorkflowStarts(Duration.ofDays(30), row -> {
+    assertEquals(1, cleanUpWorkflowStarts(Duration.ofDays(30), row -> {
       assertEquals(MODULE, row.workflowModuleId());
       assertEquals(PROCESS, row.bpmnProcessId());
       assertEquals(AGGREGATE, row.workflowAggregateId());
@@ -325,7 +338,7 @@ public class AStartIsNoOpenWorkTest {
             a hint and send it looking for an instance which ended""");
     assertEquals(
         1,
-        store.deleteExpiredWorkflowStarts(java.time.Duration.ZERO, null),
+        store.deleteWorkflowStart(start),
         "and there is one row, not two");
 
   }

@@ -71,7 +71,7 @@ public class JdbcTaskDeliveryLog implements TaskDeliveryLog, JdbcConnectionAcces
 
   private volatile java.time.Duration workflowStartRetention;
 
-  private volatile io.vanillabp.integration.spi.WorkflowStartSieve workflowStartSieve;
+  private volatile io.vanillabp.integration.adapter.migration.delivery.ExpiredWorkflowStarts expiredWorkflowStarts;
 
   private volatile JdbcTaskDeliveryStore store;
 
@@ -157,7 +157,7 @@ public class JdbcTaskDeliveryLog implements TaskDeliveryLog, JdbcConnectionAcces
   }
 
   /**
-   * How long the row about a started workflow is kept, counted from the start. It is
+   * How long the row about a started workflow is kept, counted from the end of the workflow. It is
    * <code>vanillabp.delivery.workflow-start-retention</code>, or thirty days where nobody says
    * anything. It is a period of its own. That row is read as long as somebody may ask which
    * workflow an aggregate belongs to, and that is longer than the workflow lives.
@@ -177,22 +177,25 @@ public class JdbcTaskDeliveryLog implements TaskDeliveryLog, JdbcConnectionAcces
   }
 
   /**
-   * What decides per row whether it may really go once that period has passed. It is
-   * <code>null</code> where the application did not ask for the second sieve
-   * (<code>vanillabp.delivery.keep-workflow-start-while-aggregate-exists</code>).
+   * What decides which rows about started workflows may go once their period passed.
    *
-   * @return The sieve or <code>null</code>
+   * @return The one instance of this store
    */
-  private io.vanillabp.integration.spi.WorkflowStartSieve getWorkflowStartSieve() {
+  private io.vanillabp.integration.adapter.migration.delivery.ExpiredWorkflowStarts getExpiredWorkflowStarts() {
 
-    if ((workflowStartSieve == null) && io.vanillabp.integration.adapter.migration.config.DeliveryProperties
-        .resolveKeepWorkflowStartWhileAggregateExists(deliverySection())) {
-      workflowStartSieve = new io.vanillabp.integration.adapter.migration.delivery.AggregateBoundWorkflowStarts(
-          () -> phaseTwoRouter.isResolvable()
+    if (expiredWorkflowStarts == null) {
+      final java.util.function.Supplier<io.vanillabp.integration.adapter.migration.processservice.PhaseTwoRouter> router = () -> phaseTwoRouter
+          .isResolvable()
               ? phaseTwoRouter.get()
-              : null, getStore().getTableName());
+              : null;
+      expiredWorkflowStarts = new io.vanillabp.integration.adapter.migration.delivery.ExpiredWorkflowStarts(
+          router, io.vanillabp.integration.adapter.migration.config.DeliveryProperties
+              .resolveKeepWorkflowStartWhileAggregateExists(deliverySection())
+                  ? new io.vanillabp.integration.adapter.migration.delivery.AggregateBoundWorkflowStarts(
+                      router, getStore().getTableName())
+                  : null);
     }
-    return workflowStartSieve;
+    return expiredWorkflowStarts;
 
   }
 
@@ -251,8 +254,20 @@ public class JdbcTaskDeliveryLog implements TaskDeliveryLog, JdbcConnectionAcces
       getStore().validateSchemaExists();
     }
     retentionCleanup = new TaskDeliveryRetentionCleanup(
-        getStore().getTableName(), getDeliveryRetention(), getWorkflowStartRetention(), this::cleanUpExpiredRecords);
+        getStore()
+            .getTableName(), getDeliveryRetention(), getWorkflowStartRetention(), this::cleanUpExpiredRecords, this::cleanUpWhatNeedsNoBpms);
     retentionCleanup.start();
+
+  }
+
+  /**
+   * The part of {@link #cleanUpExpiredRecords()} which asks no BPMS. It runs while the
+   * application starts.
+   */
+  private void cleanUpWhatNeedsNoBpms() {
+
+    getStore().deleteExpired(getDeliveryRetention());
+    getExpiredWorkflowStarts().cleanUpEnded(getStore(), getWorkflowStartRetention());
 
   }
 
@@ -267,12 +282,7 @@ public class JdbcTaskDeliveryLog implements TaskDeliveryLog, JdbcConnectionAcces
   public int cleanUpExpiredRecords() {
 
     final var expiredDeliveries = getStore().deleteExpired(getDeliveryRetention());
-    final var startRetention = getWorkflowStartRetention();
-    if (startRetention.isZero()) {
-      // A zero period says that the rows about started workflows are kept forever.
-      return expiredDeliveries;
-    }
-    return expiredDeliveries + getStore().deleteExpiredWorkflowStarts(startRetention, getWorkflowStartSieve());
+    return expiredDeliveries + getExpiredWorkflowStarts().cleanUp(getStore(), getWorkflowStartRetention());
 
   }
 
@@ -324,6 +334,19 @@ public class JdbcTaskDeliveryLog implements TaskDeliveryLog, JdbcConnectionAcces
 
     aDeliveryWasRecorded();
     return getStore().recordWorkflowStart(workflowStart);
+
+  }
+
+  @Override
+  public boolean recordWorkflowEnd(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String workflowAggregateId,
+      final String workflowId,
+      final java.time.Instant endedAt) {
+
+    aDeliveryWasRecorded();
+    return getStore().recordWorkflowEnd(workflowModuleId, bpmnProcessId, workflowAggregateId, workflowId, endedAt);
 
   }
 
