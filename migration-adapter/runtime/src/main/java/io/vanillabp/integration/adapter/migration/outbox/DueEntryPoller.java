@@ -124,11 +124,14 @@ public class DueEntryPoller {
    * operation is due.
    *
    * @param dueAt When the planned entry wants to be dispatched
+   * @return Whether anybody polls. It is <code>false</code> before the start and after the stop.
+   *         Then the entry waits for the first poll after the next start
    */
-  public synchronized void somethingIsDueAt(
+  public synchronized boolean somethingIsDueAt(
       final Instant dueAt) {
 
     pollAt(dueAt);
+    return executor != null;
 
   }
 

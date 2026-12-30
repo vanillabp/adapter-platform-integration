@@ -291,7 +291,8 @@ What this asks for in practice:
 - **A line which tells somebody to do something is not INFO.** It is a WARN. Do not lower a WARN or an
   ERROR to get a quiet log.
 - **A step between user code and the BPMS is written with `DebugTrail.step`**, and its name is a
-  constant of `CoreStep`. The line then carries the values of `LogContext`. A new way into the core
+  constant of `CoreStep`. What a store does with an outbox entry is written with `OutboxTrail`, in
+  every store. The line then carries the values of `LogContext`. A new way into the core
   opens a `LogContext` first.
 - **A line names what a reader needs to find the instance**, in the application and in the tool of the
   BPMS: the workflow module, the BPMN process and the id of the workflow aggregate. It adds the BPMS's

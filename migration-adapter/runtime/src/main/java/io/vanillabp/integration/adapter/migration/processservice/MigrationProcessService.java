@@ -2396,11 +2396,7 @@ public class MigrationProcessService<A> {
     final var location = recordedLocation != null
         ? recordedLocation
         : elect(operation, aggregateId, args, subject, WorkflowLocator.Patience.NONE);
-    elected(
-        location,
-        recordedLocation != null
-            ? "the delivery record of the task names it"
-            : "the adapters were asked");
+    elected(location);
 
     switch (location.awareness()) {
       case COMPLETED -> {
@@ -2460,7 +2456,7 @@ public class MigrationProcessService<A> {
     // workflow which nobody can find yet is given back with a due time instead
     final var location = elect(
         operation, workflowAggregateId, args, subject, WorkflowLocator.Patience.RETRY_UNAVAILABLE);
-    elected(location, "the adapters were asked");
+    elected(location);
 
     switch (location.awareness()) {
       case UNKNOWN_TO_BPMS -> {
@@ -2523,14 +2519,12 @@ public class MigrationProcessService<A> {
    * the logging context.
    *
    * @param location What the election found
-   * @param how What the answer comes from
    */
   private void elected(
-      final WorkflowLocator.Location<A> location,
-      final String how) {
+      final WorkflowLocator.Location<A> location) {
 
     LogContext.add(LogContext.ADAPTER, adapterIdOf(location));
-    DebugTrail.step(CoreStep.BPMS_ELECTED, "{}, and the answer is {}", how, location.awareness());
+    DebugTrail.step(CoreStep.BPMS_ELECTED, "{}. The answer is {}", location.source().wording(), location.awareness());
 
   }
 
@@ -2654,17 +2648,7 @@ public class MigrationProcessService<A> {
       reportDiscardedSchedule(
           operation,
           "%s of %s".formatted(operation.describe(scheduledArgs), subjectOf(workflowAggregateId)));
-      return;
     }
-    final var activationId = scheduledArgs.get(PhaseTwoCall.ARG_ACTIVATION_ID);
-    DebugTrail
-        .step(
-            CoreStep.PLANNED_IN_OUTBOX,
-            "{}{}",
-            operation.describe(args),
-            activationId == null
-                ? ""
-                : ", planned by activation '%s'".formatted(activationId));
 
   }
 

@@ -859,4 +859,66 @@ public class WorkflowLocatorTest {
 
   }
 
+  private static WorkflowLocator.Location<Object> locate(
+      final WorkflowLocator locator,
+      final String adapterOfTheStartRow,
+      final ProbeAdapter... adapters) {
+
+    return locator
+        .locate(
+            List.of(adapters),
+            adapter -> ((ProbeAdapter) adapter).answer(),
+            "4711",
+            "the workflow",
+            WorkflowLocator.Patience.NONE,
+            adapterOfTheStartRow == null
+                ? null
+                : new WorkflowLocator.RecordedStart(adapterOfTheStartRow, null));
+
+  }
+
+  @Test
+  @DisplayName("An answer says where it came from: the row of the start, the cache, or the adapters")
+  public void anAnswerNamesItsSource() {
+
+    final var locator = new WorkflowLocator(MODULE, PROCESS, new InMemoryWorkflowAdapterCache());
+
+    final var confirming = new ProbeAdapter("b", WorkflowAwareness.ACTIVE);
+    final var byTheRow = locate(locator, "b", new ProbeAdapter("a", WorkflowAwareness.UNKNOWN_TO_BPMS), confirming);
+    assertEquals(WorkflowLocator.Source.THE_ROW_OF_THE_START, byTheRow.source());
+
+    // the confirmed row went into the cache, which is asked before the row
+    final var byTheCache = locate(locator, "b", new ProbeAdapter("a", WorkflowAwareness.UNKNOWN_TO_BPMS), confirming);
+    assertEquals(WorkflowLocator.Source.THE_CACHE, byTheCache.source());
+
+    final var afterTheCache = locate(
+        locator,
+        null,
+        new ProbeAdapter("a", WorkflowAwareness.ACTIVE),
+        new ProbeAdapter("b", WorkflowAwareness.UNKNOWN_TO_BPMS));
+    assertEquals(WorkflowLocator.Source.THE_ADAPTERS_AFTER_THE_CACHE, afterTheCache.source());
+    assertEquals("a", afterTheCache.adapter().getAdapterId());
+
+    final var withoutACache = new WorkflowLocator(MODULE, PROCESS, null);
+    final var afterTheRow = locate(
+        withoutACache,
+        "b",
+        new ProbeAdapter("a", WorkflowAwareness.UNKNOWN_TO_BPMS),
+        new ProbeAdapter("b", WorkflowAwareness.UNKNOWN_TO_BPMS));
+    assertEquals(WorkflowLocator.Source.THE_ADAPTERS_AFTER_THE_ROW, afterTheRow.source());
+
+    final var withoutAHint = locate(withoutACache, null, new ProbeAdapter("a", WorkflowAwareness.COMPLETED));
+    assertEquals(WorkflowLocator.Source.THE_ADAPTERS, withoutAHint.source());
+
+    // each source has words of its own, because the trail prints them
+    assertEquals(
+        WorkflowLocator.Source.values().length,
+        java.util.Arrays
+            .stream(WorkflowLocator.Source.values())
+            .map(WorkflowLocator.Source::wording)
+            .distinct()
+            .count());
+
+  }
+
 }

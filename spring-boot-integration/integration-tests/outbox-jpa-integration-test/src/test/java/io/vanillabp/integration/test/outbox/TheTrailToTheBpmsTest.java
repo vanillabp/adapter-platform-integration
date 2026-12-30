@@ -276,6 +276,12 @@ public class TheTrailToTheBpmsTest {
               "ADAPTER_RETURNED"),
           trail.stream().map(line -> line.substring(0, line.indexOf(':'))).toList());
       assertTrue(trail.getFirst().contains("PaymentReceived"), trail.getFirst());
+      // both elections say where their answer came from
+      trail
+          .stream()
+          .filter(line -> line.startsWith("BPMS_ELECTED"))
+          .forEach(
+              line -> assertTrue(line.contains("the cache names the adapter, and the adapter confirmed it"), line));
       trail
           .forEach(line -> assertTrue(line.contains("workflow.aggregate.id=%s".formatted(aggregate.getId())), line));
 
@@ -336,6 +342,7 @@ public class TheTrailToTheBpmsTest {
               "CALLING_BPMS",
               "BPMS_REFUSED",
               "DISPATCH_FAILED",
+              "PLANNED_AGAIN_IN_OUTBOX",
               "DISPATCHED_FROM_OUTBOX",
               "HANDED_TO_ADAPTER",
               "CALLING_BPMS",

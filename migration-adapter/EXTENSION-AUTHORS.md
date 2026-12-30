@@ -786,6 +786,10 @@ The steps of an action form a trail in the log, and you can write into it. `Debu
   with the logging context, so it names the workflow by itself.
 - Inside a call the core makes to you, for example the dispatch of your outbox operation, the context
   is open already. Work which starts on a thread of your own opens one with `LogContext.open`.
+- Do not write that you planned an outbox operation. The store says it: `PLANNED_IN_OUTBOX`, or
+  `REPLACED_IN_OUTBOX` where your call took the place of a waiting one. It names your operation, and
+  never its arguments. After a failed dispatch, the store also says when the entry is due again or that
+  it is blocked.
 - Name ids and names only. A value of the workflow aggregate, a process variable, the text of a report
   and the message of an exception may hold personal data.
 

@@ -102,8 +102,7 @@ public class TheStoresSayWhetherTheyCanReplaceTest {
     return new JdbcPhaseTwoOutboxStore(
         connections, transaction, "OUTBOX_SAYS_IT_REPLACES", new JdbcPhaseTwoPayloadStore(
             connections, "OUTBOX_SAYS_IT_REPLACES_PAYLOAD", JdbcPhaseTwoOutboxStore
-                .entriesNamingTheirPayload("OUTBOX_SAYS_IT_REPLACES")), () -> {
-                });
+                .entriesNamingTheirPayload("OUTBOX_SAYS_IT_REPLACES")), () -> true);
 
   }
 

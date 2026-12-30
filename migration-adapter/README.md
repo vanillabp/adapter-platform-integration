@@ -4755,25 +4755,48 @@ user code to the BPMS, or from the BPMS to user code and back. The rule for cont
 Each line starts with the name of its step and ends with the values of `LogContext`. So it names its
 workflow also where the log pattern does not print the MDC (mapped diagnostic context). The core's
 steps are the enum `CoreStep`. The steps between an adapter and its BPMS are `BpmsStep` of the
-integration SPI, and only the adapter can write them. Both are listed here in the order of a run:
+integration SPI, and only the adapter can write them. What becomes of an outbox entry is `OutboxStep` of
+the integration SPI, and only the store can write it. All are listed here in the order of a run:
 
-| From user code to the BPMS |          Written by           |   From the BPMS to user code and back    | Written by |
-|----------------------------|-------------------------------|------------------------------------------|------------|
-| `CALLED_BY_APPLICATION`    | core                          | `RECEIVED_FROM_BPMS`                     | adapter    |
-| `AGGREGATE_SAVED`          | core                          | `DELIVERED_BY_ADAPTER`                   | core       |
-| `BPMS_ELECTED`             | core                          | `AGGREGATE_LOADED`                       | core       |
-| `CHECKED_BY_ADAPTER`       | core                          | `CALLING_USER_CODE`                      | core       |
-| `PLANNED_IN_OUTBOX`        | core, still before the commit | `USER_CODE_RETURNED` / `USER_CODE_THREW` | core       |
-| `DISPATCHED_FROM_OUTBOX`   | core, after the commit        | `AGGREGATE_SAVED`                        | core       |
-| `BPMS_ELECTED`             | core, not for a start         | `ADAPTER_ANSWERED`                       | core       |
-| `HANDED_TO_ADAPTER`        | core                          | `HANDED_BACK_TO_BPMS`                    | adapter    |
-| `CALLING_BPMS`             | adapter                       | `BPMS_ANSWERED` / `BPMS_REFUSED`         | adapter    |
-| `BPMS_ANSWERED`            | adapter                       |                                          |            |
-| `ADAPTER_RETURNED`         | core                          |                                          |            |
+| From user code to the BPMS |           Written by           |   From the BPMS to user code and back    | Written by |
+|----------------------------|--------------------------------|------------------------------------------|------------|
+| `CALLED_BY_APPLICATION`    | core                           | `RECEIVED_FROM_BPMS`                     | adapter    |
+| `AGGREGATE_SAVED`          | core                           | `DELIVERED_BY_ADAPTER`                   | core       |
+| `BPMS_ELECTED`             | core                           | `AGGREGATE_LOADED`                       | core       |
+| `CHECKED_BY_ADAPTER`       | core                           | `CALLING_USER_CODE`                      | core       |
+| `PLANNED_IN_OUTBOX`        | store, still before the commit | `USER_CODE_RETURNED` / `USER_CODE_THREW` | core       |
+| `DISPATCHED_FROM_OUTBOX`   | core, after the commit         | `AGGREGATE_SAVED`                        | core       |
+| `BPMS_ELECTED`             | core, not for a start          | `ADAPTER_ANSWERED`                       | core       |
+| `HANDED_TO_ADAPTER`        | core                           | `HANDED_BACK_TO_BPMS`                    | adapter    |
+| `CALLING_BPMS`             | adapter                        | `BPMS_ANSWERED` / `BPMS_REFUSED`         | adapter    |
+| `BPMS_ANSWERED`            | adapter                        |                                          |            |
+| `ADAPTER_RETURNED`         | core                           |                                          |            |
 
 Other endings have a step of their own: `CALL_FAILED`, `BPMS_REFUSED`, `DISPATCH_FAILED` and
 `DISPATCH_SKIPPED` on the way out, `DELIVERY_SKIPPED`, `ANSWERED_FROM_RECORD` and `DELIVERY_FAILED` on
 the way in.
+
+An outbox entry does not always take the straight way. The store writes these steps:
+
+|           Step            |                                                          What happened                                                           |
+|---------------------------|----------------------------------------------------------------------------------------------------------------------------------|
+| `PLANNED_IN_OUTBOX`       | The operation has an entry of its own, whoever planned it: the core or an extension.                                             |
+| `REPLACED_IN_OUTBOX`      | A younger call of an extension took the entry of an older one which was still waiting. It stands instead of `PLANNED_IN_OUTBOX`. |
+| `DISCARDED_BY_OUTBOX`     | The operation has no entry, because the same one still waits.                                                                    |
+| `KEPT_FOR_THE_FIRST_POLL` | The entry is committed, but nothing is dispatched at the moment, because the application starts or stops.                        |
+| `PLANNED_AGAIN_IN_OUTBOX` | An attempt failed. The line names when the entry is due again, the class of the failure and the attempts used.                   |
+| `BLOCKED_IN_OUTBOX`       | An attempt failed, and it was the last one.                                                                                      |
+
+All of them but `DISCARDED_BY_OUTBOX` name the id of the entry. So a reader follows it over all
+attempts, and finds it in the store. `OutboxTrail` writes the lines and opens the logging context they
+need, because a store works outside the call and outside the dispatch. The JDBC store and both MongoDB
+stores use it. A store of your own has to use it as well, or the trail has a gap at the outbox: the core
+does not write `PLANNED_IN_OUTBOX` for it.
+
+`BPMS_ELECTED` says where the answer comes from, `WorkflowLocator.Source`: the delivery record of the task,
+the row of the start, the cache, or the adapters asked in turn. A row of the start and a cache entry are
+hints, so the adapter they name is asked and has to confirm them. Where it does not, the line says which hint
+failed, and that the other adapters were asked.
 
 A line names ids and names only. A value of the aggregate or of a process variable may be personal
 data. The correlation id of a message is the one exception: nobody can search for a lost message
@@ -4791,8 +4814,9 @@ nothing. Only a call of the `ProcessService` keeps what is known about the task 
 only where it is about the same workflow.
 
 `TheTrailToTheBpmsTest` and `TheTrailOfADeliveryTest` hold the order of the steps and their values, and
-that nothing louder than DEBUG is written, once per platform. `LogContextTest` and
-`TheIterationInTheLogContextTest` hold the context.
+that nothing louder than DEBUG is written, once per platform. `TheTrailOfTheOutboxTest` and
+`TheTrailOfTheMongoOutboxTest` hold the steps of the stores, on both platforms, and `OutboxTrailTest`
+holds their words. `LogContextTest` and `TheIterationInTheLogContextTest` hold the context.
 
 ### Reading a metric must not cost anything
 

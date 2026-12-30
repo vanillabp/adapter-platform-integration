@@ -44,6 +44,7 @@ import io.vanillabp.integration.spi.PhaseTwoCall;
 import io.vanillabp.integration.spi.PhaseTwoOutbox;
 import io.vanillabp.integration.spi.PhaseTwoPermanentFailure;
 import io.vanillabp.integration.spi.PhaseTwoRetryLater;
+import io.vanillabp.integration.spi.observability.OutboxTrail;
 import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -298,13 +299,13 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
   /**
    * Moves the next poll forward to now. It is used right after a commit, because the entry
    * which was just written should go out at once.
+   *
+   * @return Whether anybody polls. If not, the entry waits for the first poll
    */
-  public void triggerPoll() {
+  public boolean triggerPoll() {
 
     final var running = poller;
-    if (running != null) {
-      running.somethingIsDueAt(Instant.now());
-    }
+    return (running != null) && running.somethingIsDueAt(Instant.now());
 
   }
 
@@ -601,13 +602,7 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
     // Everything which the attempt does is inside, so the renewal is let go whichever way
     // the attempt ends. This includes reading the arguments of the entry.
     try (held) {
-      final var argsDocument = entry.get("args", Document.class);
-      final Map<String, String> args = new LinkedHashMap<>();
-      if (argsDocument != null) {
-        argsDocument.forEach((
-            key,
-            value) -> args.put(key, String.valueOf(value)));
-      }
+      final var args = argsOf(entry);
       // A document which was taken before is one whose dispatch may have reached the
       // BPMS already (recovered or retried). Then the router runs the guard against a
       // repeated START. The operation travels as its persisted name, and the router's
@@ -767,6 +762,7 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       if (!writeAsTheHolder(collection, entry, blockEntry(entryId, LastFailure.of(e)))) {
         return;
       }
+      trailOf(entry).blocked(e, entry.getInteger("attempts") + 1, properties.getBlockAfterAttempts());
       countBlockedEntry(entry.getString("operation"), true);
       log.error(
           "Dispatching phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' "
@@ -794,6 +790,7 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       if (!writeAsTheHolder(collection, entry, blockEntry(entryId, LastFailure.of(e)))) {
         return;
       }
+      trailOf(entry).blocked(e, entry.getInteger("attempts") + 1, properties.getBlockAfterAttempts());
       countBlockedEntry(entry.getString("operation"), false);
       log.error(
           "Dispatching phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' "
@@ -813,9 +810,11 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
     // attemptDelay(0) is the distance after the first failure. It is short, because most
     // failures last only a moment.
     final var retryIn = properties.attemptDelay(entry.getInteger("attempts"));
-    if (!writeAsTheHolder(collection, entry, dueAgainAt(Instant.now().plus(retryIn), LastFailure.of(e)))) {
+    final var dueAt = Instant.now().plus(retryIn);
+    if (!writeAsTheHolder(collection, entry, dueAgainAt(dueAt, LastFailure.of(e)))) {
       return;
     }
+    trailOf(entry).plannedAgain(dueAt, e, entry.getInteger("attempts") + 1, properties.getBlockAfterAttempts(), null);
     log.warn(
         "Dispatching phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' "
             + "failed - the outbox entry '{}' is dispatched again in {} ({} of {} attempts used)",
@@ -848,10 +847,11 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       final RuntimeException e) {
 
     final var retryIn = properties.delayForABusyBpms();
-    if (!writeAsTheHolder(collection, entry,
-        dueAgainWithoutCountingAt(Instant.now().plus(retryIn), LastFailure.of(e)))) {
+    final var dueAt = Instant.now().plus(retryIn);
+    if (!writeAsTheHolder(collection, entry, dueAgainWithoutCountingAt(dueAt, LastFailure.of(e)))) {
       return;
     }
+    trailOf(entry).plannedAgain(dueAt, e, entry.getInteger("attempts"), properties.getBlockAfterAttempts(), null);
     log.warn(
         "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' met a busy "
             + "BPMS - the outbox entry '{}' is dispatched again in {} and this uses none of its "
@@ -907,6 +907,7 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       if (!writeAsTheHolder(collection, entry, blockEntry(entryId, reason))) {
         return;
       }
+      trailOf(entry).blocked(e, entry.getInteger("attempts") + 1, properties.getBlockAfterAttempts());
       countBlockedEntry(entry.getString("operation"), false);
       if (deadline != null) {
         log.error(
@@ -941,9 +942,12 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
           e.getMessage());
       return;
     }
-    if (!writeAsTheHolder(collection, entry, dueAgainWithoutCountingAt(now.plus(retryAfter), LastFailure.of(e)))) {
+    final var dueAt = now.plus(retryAfter);
+    if (!writeAsTheHolder(collection, entry, dueAgainWithoutCountingAt(dueAt, LastFailure.of(e)))) {
       return;
     }
+    final var waitsUntil = properties.waitEndsAt(createdAt, deadline);
+    trailOf(entry).plannedAgain(dueAt, e, entry.getInteger("attempts"), properties.getBlockAfterAttempts(), waitsUntil);
     log.debug(
         "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' cannot "
             + "run yet - the outbox entry '{}' is dispatched again in {}, and it waits until {} at "
@@ -954,8 +958,34 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
         entry.getString("aggregateId"),
         entryId,
         retryAfter,
-        properties.waitEndsAt(createdAt, deadline),
+        waitsUntil,
         e.getMessage());
+
+  }
+
+  private static Map<String, String> argsOf(
+      final Document entry) {
+
+    final var argsDocument = entry.get("args", Document.class);
+    final Map<String, String> args = new LinkedHashMap<>();
+    if (argsDocument != null) {
+      argsDocument.forEach((
+          key,
+          value) -> args.put(key, String.valueOf(value)));
+    }
+    return args;
+
+  }
+
+  /**
+   * The trail of an entry which is not inside a dispatch any more.
+   */
+  private static OutboxTrail trailOf(
+      final Document entry) {
+
+    return new OutboxTrail(
+        entry.getString("_id"), entry.getString("operation"), entry.getString("workflowModuleId"), entry
+            .getString("bpmnProcessId"), entry.getString("aggregateId"), entry.getString("adapterId"), argsOf(entry));
 
   }
 

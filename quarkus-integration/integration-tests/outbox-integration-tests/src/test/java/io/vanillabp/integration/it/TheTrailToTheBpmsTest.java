@@ -243,6 +243,7 @@ public class TheTrailToTheBpmsTest {
             "CALLING_BPMS",
             "BPMS_REFUSED",
             "DISPATCH_FAILED",
+            "PLANNED_AGAIN_IN_OUTBOX",
             "DISPATCHED_FROM_OUTBOX",
             "HANDED_TO_ADAPTER",
             "CALLING_BPMS",

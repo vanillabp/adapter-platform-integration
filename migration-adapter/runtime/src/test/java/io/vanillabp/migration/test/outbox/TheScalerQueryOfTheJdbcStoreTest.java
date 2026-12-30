@@ -209,8 +209,7 @@ public class TheScalerQueryOfTheJdbcStoreTest {
     final var payloadStore = new JdbcPhaseTwoPayloadStore(
         CONNECTIONS, TABLE + JdbcPhaseTwoPayloadStore.TABLE_NAME_SUFFIX, JdbcPhaseTwoOutboxStore
             .entriesNamingTheirPayload(TABLE));
-    return new JdbcPhaseTwoOutboxStore(CONNECTIONS, ALWAYS_RUNNING, TABLE, payloadStore, () -> {
-    });
+    return new JdbcPhaseTwoOutboxStore(CONNECTIONS, ALWAYS_RUNNING, TABLE, payloadStore, () -> true);
 
   }
 

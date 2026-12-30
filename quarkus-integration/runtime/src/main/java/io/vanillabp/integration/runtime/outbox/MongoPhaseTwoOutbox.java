@@ -24,6 +24,7 @@ import io.vanillabp.integration.runtime.processservice.PlatformDefaultStore;
 import io.vanillabp.integration.runtime.processservice.QuarkusPersistenceTechnology;
 import io.vanillabp.integration.spi.PhaseTwoCall;
 import io.vanillabp.integration.spi.PhaseTwoOutbox;
+import io.vanillabp.integration.spi.observability.OutboxTrail;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
@@ -261,11 +262,13 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox, PlatformDefaultStore
     var dedupKey = idempotencyKey == null ? entryId : idempotencyKey;
     if (waiting != null) {
       if (!call.replacesWhatIsStillWaiting()) {
-        logDiscardedSchedule(call);
+        OutboxTrail.of(call, null).discarded();
         return false;
       }
       if (replacePendingEntry(collection, session, waiting, call, now)) {
-        triggerPollAfterCommit(session, call, entryId, true);
+        final var trail = OutboxTrail.of(call, waiting.getString("_id"));
+        trail.replaced();
+        triggerPollAfterCommit(session, call, trail, true);
         return true;
       }
       // A poller claimed the entry between the read and the update. It runs to its end,
@@ -296,7 +299,7 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox, PlatformDefaultStore
     } catch (final MongoWriteException e) {
       // 11000 = duplicate key: the idempotency key is already there.
       if (e.getError().getCode() == 11000) {
-        logDiscardedSchedule(call);
+        OutboxTrail.of(call, null).discarded();
         return false;
       }
       throw e;
@@ -309,7 +312,9 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox, PlatformDefaultStore
       dispatcher.getPayloadStore().write(call);
     }
 
-    triggerPollAfterCommit(session, call, entryId, false);
+    final var trail = OutboxTrail.of(call, entryId);
+    trail.planned();
+    triggerPollAfterCommit(session, call, trail, false);
 
     return true;
 
@@ -399,7 +404,6 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox, PlatformDefaultStore
     if (replacedReference != null) {
       dispatcher.getPayloadStore().remove(replacedReference);
     }
-    logReplacedEntry(call);
     return true;
 
   }
@@ -414,7 +418,7 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox, PlatformDefaultStore
    *
    * @param session The session covering the writes, or <code>null</code>
    * @param call The call which was scheduled
-   * @param entryId The id of the entry which was written
+   * @param trail The trail of the entry which was written. It names the id of the entry
    * @param replacedAnEntry Whether the call took the place of a waiting entry. Then there
    *        is no document of its own to delete on a rollback. And no store can promise to
    *        undo a replacement without a transaction
@@ -422,11 +426,11 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox, PlatformDefaultStore
   private void triggerPollAfterCommit(
       final ClientSession session,
       final PhaseTwoCall call,
-      final String entryId,
+      final OutboxTrail trail,
       final boolean replacedAnEntry) {
 
     if (txRegistry.getTransactionKey() == null) {
-      dispatcher.triggerPoll();
+      triggerPoll(trail);
       return;
     }
     final var collection = dispatcher.outboxCollection();
@@ -440,12 +444,12 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox, PlatformDefaultStore
       public void afterCompletion(
           final int status) {
         if (status == Status.STATUS_COMMITTED) {
-          dispatcher.triggerPoll();
+          triggerPoll(trail);
         } else if ((session == null) && !replacedAnEntry) {
           // No MongoDB transaction covered the insert, so it has to be undone here. With a
           // session, the abort of that transaction removed it already.
           try {
-            collection.deleteOne(new Document("_id", entryId));
+            collection.deleteOne(new Document("_id", trail.entryId()));
             if (call.hasPayload()) {
               dispatcher.getPayloadStore().remove(call.payloadReference());
             }
@@ -454,7 +458,7 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox, PlatformDefaultStore
                 "Could not delete the phase-two outbox entry '{}' after the rollback of the local "
                     + "transaction - the entry is an orphan and will end up BLOCKED after failing "
                     + "dispatches; clean it up manually",
-                entryId,
+                trail.entryId(),
                 e);
           }
         }
@@ -478,20 +482,14 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox, PlatformDefaultStore
   }
 
   /**
-   * A younger call took the place of the entry which was waiting. It is logged at DEBUG, for
-   * the same reason as a discard. It is what the caller asked for. And under a backlog, it
-   * happens as often as reports are planned.
+   * Wakes the poller. Where nobody polls at the moment, the trail says that the entry waits.
    */
-  private static void logReplacedEntry(
-      final PhaseTwoCall call) {
+  private void triggerPoll(
+      final OutboxTrail trail) {
 
-    log.debug(
-        "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' replaced the "
-            + "entry which was waiting for its dispatch",
-        call.operation(),
-        call.bpmnProcessId(),
-        call.workflowModuleId(),
-        call.workflowAggregateId());
+    if (!dispatcher.triggerPoll()) {
+      trail.keptForTheFirstPoll();
+    }
 
   }
 
@@ -508,25 +506,6 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox, PlatformDefaultStore
         "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' asked to "
             + "replace an entry a dispatch had already taken - that one runs to its end and this "
             + "call becomes an entry of its own",
-        call.operation(),
-        call.bpmnProcessId(),
-        call.workflowModuleId(),
-        call.workflowAggregateId());
-
-  }
-
-  /**
-   * The technical half of a discarded schedule. There are two causes: a dispatch which was
-   * delivered again, or an operation which lost against one that still waits. The store
-   * cannot tell which it was. So the core reports it to the caller, and this line stays at
-   * DEBUG.
-   */
-  private static void logDiscardedSchedule(
-      final PhaseTwoCall call) {
-
-    log.debug(
-        "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' is still "
-            + "waiting for its dispatch - the schedule of an identical operation was discarded",
         call.operation(),
         call.bpmnProcessId(),
         call.workflowModuleId(),

@@ -34,12 +34,6 @@ public enum CoreStep implements TrailStep {
   CHECKED_BY_ADAPTER,
 
   /**
-   * The operation is in the outbox. The BPMS hears about it after the caller's transaction
-   * committed. Where that transaction rolls back, the trail ends here.
-   */
-  PLANNED_IN_OUTBOX,
-
-  /**
    * The call of the application ends with an exception. Its transaction decides what remains of
    * it.
    */

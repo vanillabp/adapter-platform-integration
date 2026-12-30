@@ -2,7 +2,8 @@ package io.vanillabp.integration.spi.observability;
 
 /**
  * The steps of the trail which only a BPMS adapter can write, because they happen between the
- * adapter and its BPMS. The core writes all the others.
+ * adapter and its BPMS. The store of the outbox writes the steps of {@link OutboxStep}, and the core
+ * writes all the others.
  * <p>
  * From user code to the BPMS, an adapter writes {@link #CALLING_BPMS} and then
  * {@link #BPMS_ANSWERED} or {@link #BPMS_REFUSED}. From the BPMS to user code, it writes

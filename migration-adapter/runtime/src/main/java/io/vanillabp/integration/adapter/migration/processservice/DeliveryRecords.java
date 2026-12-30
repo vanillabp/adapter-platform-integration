@@ -1606,7 +1606,7 @@ public final class DeliveryRecords {
     return new WorkflowLocator.Location<>(
         taskIsOpen
             ? WorkflowAwareness.ACTIVE
-            : WorkflowAwareness.COMPLETED, adapter, null);
+            : WorkflowAwareness.COMPLETED, adapter, null, WorkflowLocator.Source.THE_RECORD_OF_THE_TASK);
 
   }
 
