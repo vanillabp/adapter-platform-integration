@@ -4254,18 +4254,20 @@ can change a held model any more, and a `null` item there may be what the applic
 ### An element a method names and never runs in
 
 A method may name a multi-instance element with `@MultiInstanceElement` which none of its tasks runs
-in. Its item never arrives, and the parameter is always `null`. `BpmnTaskSpec#multiInstanceElements`
-carries the whole chain of a task, for the deployed model and for the held versions.
+in. The BPMS never supplies that element. So `CoreParameterBinders` cannot bind the parameter, and the
+delivery of such a task fails before the method runs. A resolver bean is called without the element
+and decides itself. `BpmnTaskSpec#multiInstanceElements` carries the whole chain of a task, for the deployed model and for the held versions.
 `MultiInstanceElementsNeverReached` compares it with what the methods name, once the whole module was
 read, and warns (decision 153). It never ends the start.
 
 One task in one version which the method serves is enough to make the element reachable. The check
-stays silent where an adapter does not report the chain, where a held version the method serves
-cannot be read, and where the element may belong to a calling process. The core does not see call
-activities. So it assumes a caller for a called process, and for a process at the top which has a
-second process at the top on the same aggregate next to it. In such a process it only reports an
-element which that process has itself. A process at the top which its own called process calls again
-is not covered by this rule. `AHandlerNamesAnElementItNeverRunsInTest` holds every case.
+stays silent where an adapter does not report the chain, and where a held version the method serves
+cannot be read. It is also silent for every process which another one may call. A task of a called
+process is told the rounds of its caller as well, and the core does not see call activities. An
+element of that id in the called process proves nothing, because both processes may use the same id.
+The core assumes a caller for a called process, and for a process at the top which has a second process
+at the top on the same aggregate next to it. A process at the top which its own called process calls
+again is not covered by this rule. `AHandlerNamesAnElementItNeverRunsInTest` holds every case.
 
 ### A BPMN process nothing was deployed under
 
