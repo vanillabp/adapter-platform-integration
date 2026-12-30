@@ -288,8 +288,7 @@ public class TheStoresWriteTheirTimestampsInUtcTest {
     final var dispatcher = new JdbcPhaseTwoOutboxDispatcher(
         connections, properties, table, payloadStore, TheStoresWriteTheirTimestampsInUtcTest::aRouterWhichDispatches, () -> VanillaBpMetrics.NONE, "JdbcPhaseTwoOutbox");
     dispatcher.prepareSchema();
-    final var store = new JdbcPhaseTwoOutboxStore(connections, ALWAYS_RUNNING, table, payloadStore, () -> {
-    });
+    final var store = new JdbcPhaseTwoOutboxStore(connections, ALWAYS_RUNNING, table, payloadStore, () -> true);
     return new Outbox(table, dispatcher, store);
 
   }

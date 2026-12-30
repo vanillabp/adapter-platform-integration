@@ -494,7 +494,7 @@ public class MigrationAdapterProperties extends AdaptersConfigurationProperties 
   }
 
   /**
-   * How long the row about a started workflow is kept, counted from the start. That is what
+   * How long the row about a started workflow is kept, counted from the end of the workflow. That is what
    * <code>vanillabp.delivery.workflow-start-retention</code> says, or
    * {@value DeliveryProperties#DEFAULT_WORKFLOW_START_RETENTION_ISO} where nobody says
    * anything.

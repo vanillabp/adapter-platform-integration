@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
 import java.util.function.Supplier;
 
@@ -25,6 +26,7 @@ import io.vanillabp.integration.spi.PhaseTwoCall;
 import io.vanillabp.integration.spi.PhaseTwoOutbox;
 import io.vanillabp.integration.spi.PhaseTwoPermanentFailure;
 import io.vanillabp.integration.spi.PhaseTwoRetryLater;
+import io.vanillabp.integration.spi.observability.OutboxTrail;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -695,10 +697,12 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
   /**
    * Moves the next poll forward to now. It is used right after a commit, where the entry
    * which was just written wants to go out at once.
+   *
+   * @return Whether anybody polls. If not, the entry waits for the first poll
    */
-  public void triggerPoll() {
+  public boolean triggerPoll() {
 
-    poller.somethingIsDueAt(Instant.now());
+    return poller.somethingIsDueAt(Instant.now());
 
   }
 
@@ -1058,7 +1062,7 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       final Entry entry) {
 
     log
-        .info(
+        .debug(
             "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' was not "
                 + "handed to a dispatch thread because this node is stopping - the outbox entry '{}' stays "
                 + "open and is dispatched once its lease runs out",
@@ -1480,7 +1484,7 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
     // the adapter said that repeating cannot help, so block it right away and not after
     // the configured attempts
     if (PhaseTwoPermanentFailure.isPermanent(e)) {
-      if (!markBlocked(entry, LastFailure.of(e))) {
+      if (!markBlocked(entry, LastFailure.of(e), e)) {
         return;
       }
       countBlockedEntry(entry.operation(), true);
@@ -1507,7 +1511,7 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       return;
     }
     if (entry.attempts() + 1 >= properties.getBlockAfterAttempts()) {
-      if (!markBlocked(entry, LastFailure.of(e))) {
+      if (!markBlocked(entry, LastFailure.of(e), e)) {
         return;
       }
       countBlockedEntry(entry.operation(), false);
@@ -1529,7 +1533,7 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
     // distance after the first failure. It is short, because most failures are
     // momentary
     final var retryIn = properties.attemptDelay(entry.attempts());
-    if (!rescheduleAt(entry, Instant.now().plus(retryIn), rescheduleEntry, LastFailure.of(e))) {
+    if (!rescheduleAt(entry, Instant.now().plus(retryIn), rescheduleEntry, e, entry.attempts() + 1, null)) {
       return;
     }
     log.warn(
@@ -1562,7 +1566,8 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       final Exception e) {
 
     final var retryIn = properties.delayForABusyBpms();
-    if (!rescheduleAt(entry, Instant.now().plus(retryIn), rescheduleEntryWithoutCounting, LastFailure.of(e))) {
+    if (!rescheduleAt(
+        entry, Instant.now().plus(retryIn), rescheduleEntryWithoutCounting, e, entry.attempts(), null)) {
       return;
     }
     log.warn(
@@ -1611,7 +1616,8 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
           entry,
           deadline == null
               ? LastFailure.ofAWaitWhichRanOut(waited, e)
-              : LastFailure.ofAWaitPastItsDeadline(waited, deadline, e))) {
+              : LastFailure.ofAWaitPastItsDeadline(waited, deadline, e),
+          e)) {
         return;
       }
       countBlockedEntry(entry.operation(), false);
@@ -1648,10 +1654,12 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
           e.getMessage());
       return;
     }
-    if (!rescheduleAt(entry, now.plus(retryAfter), rescheduleEntryWithoutCounting, LastFailure.of(e))) {
+    final var waitsUntil = properties.waitEndsAt(entry.createdAt(), deadline);
+    if (!rescheduleAt(
+        entry, now.plus(retryAfter), rescheduleEntryWithoutCounting, e, entry.attempts(), waitsUntil)) {
       return;
     }
-    log.info(
+    log.debug(
         "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' cannot "
             + "run yet - the outbox entry '{}' is dispatched again in {}, and it waits until {} at "
             + "most: {}",
@@ -1661,14 +1669,14 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
         entry.aggregateId(),
         entry.id(),
         retryAfter,
-        properties.waitEndsAt(entry.createdAt(), deadline),
+        waitsUntil,
         e.getMessage());
 
   }
 
   /**
    * Ticks the entry off. The poller is not told, unlike in
-   * {@link #rescheduleAt(Entry, Instant, String, String)}. A DONE entry owes no dispatch, and
+   * {@link #rescheduleAt(Entry, Instant, String, Exception, int, Instant)}. A DONE entry owes no dispatch, and
    * the housekeeping deletes it in its night window, not the poller.
    *
    * @param entry The entry which was dispatched
@@ -1696,19 +1704,25 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
    *
    * @param entry The entry which nobody is to try again
    * @param reason Why, as {@link LastFailure} words it
+   * @param failure What the attempt threw, for the trail
    * @return Whether the entry says that it is blocked now. It does where this node still
    *         held it and the database wrote it down
    */
   private boolean markBlocked(
       final Entry entry,
-      final String reason) {
+      final String reason,
+      final Exception failure) {
 
     final var outcome = update(markEntryBlocked, statement -> {
       statement.setString(1, reason);
       statement.setString(2, entry.id());
       statement.setString(3, lease.owner());
     });
-    return theEntryNowSays(entry, outcome, "that it is blocked");
+    if (!theEntryNowSays(entry, outcome, "that it is blocked")) {
+      return false;
+    }
+    trailOf(entry).blocked(failure, entry.attempts() + 1, properties.getBlockAfterAttempts());
+    return true;
 
   }
 
@@ -1725,7 +1739,10 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
    * @param nextAttempt When it is to be read again
    * @param reschedule The update to run, {@link #RESCHEDULE_ENTRY} or
    *          {@link #RESCHEDULE_ENTRY_WITHOUT_COUNTING}
-   * @param reason Why the attempt did not get through, as {@link LastFailure} words it
+   * @param failure Why the attempt did not get through
+   * @param attemptsUsed How many attempts are used up once this is written
+   * @param waitsUntil The moment at which the entry gives up waiting, or <code>null</code> where
+   *          only the attempts end it
    * @return Whether the entry says its new due time. It does where this node still held it
    *         and the database wrote it down
    */
@@ -1733,19 +1750,43 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       final Entry entry,
       final Instant nextAttempt,
       final String reschedule,
-      final String reason) {
+      final Exception failure,
+      final int attemptsUsed,
+      final Instant waitsUntil) {
 
     final var outcome = update(reschedule, statement -> {
       UtcTimestamps.write(statement, 1, nextAttempt);
-      statement.setString(2, reason);
+      statement.setString(2, LastFailure.of(failure));
       statement.setString(3, entry.id());
       statement.setString(4, lease.owner());
     });
     if (!theEntryNowSays(entry, outcome, "when it is due again")) {
       return false;
     }
+    // before the poller hears of it, so the next attempt cannot write its steps first
+    trailOf(entry)
+        .plannedAgain(nextAttempt, failure, attemptsUsed, properties.getBlockAfterAttempts(), waitsUntil);
     poller.somethingIsDueAt(nextAttempt);
     return true;
+
+  }
+
+  /**
+   * The trail of an entry which is not inside a dispatch any more. Arguments which cannot be
+   * read may be the very reason why the attempt failed, so the trail does without them.
+   */
+  private static OutboxTrail trailOf(
+      final Entry entry) {
+
+    Map<String, String> args;
+    try {
+      args = PhaseTwoCall.deserializeArgs(entry.serializedArgs());
+    } catch (final RuntimeException unreadable) {
+      args = Map.of();
+    }
+    return new OutboxTrail(
+        entry.id(), entry.operation(), entry.workflowModuleId(), entry.bpmnProcessId(), entry.aggregateId(), entry
+            .adapterId(), args);
 
   }
 

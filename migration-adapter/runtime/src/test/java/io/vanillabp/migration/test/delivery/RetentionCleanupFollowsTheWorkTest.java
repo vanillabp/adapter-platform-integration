@@ -25,8 +25,10 @@ public class RetentionCleanupFollowsTheWorkTest {
 
   private final AtomicInteger deletions = new AtomicInteger();
 
+  private final AtomicInteger atTheStart = new AtomicInteger();
+
   private TaskDeliveryRetentionCleanup cleanup = new TaskDeliveryRetentionCleanup(
-      "a-table", Duration.ofDays(7), Duration.ofDays(30), deletions::incrementAndGet);
+      "a-table", Duration.ofDays(7), Duration.ofDays(30), deletions::incrementAndGet, atTheStart::incrementAndGet);
 
   @AfterEach
   public void stopTheCleanup() {
@@ -79,12 +81,23 @@ public class RetentionCleanupFollowsTheWorkTest {
     cleanup = new TaskDeliveryRetentionCleanup("a-table", Duration.ofDays(7), Duration.ofDays(30), () -> {
       deletions.incrementAndGet();
       throw new IllegalStateException("the table cannot be reached");
-    });
+    }, atTheStart::incrementAndGet);
 
     cleanup.cleanUpWhereSomethingWasRecorded();
     cleanup.cleanUpWhereSomethingWasRecorded();
 
     assertEquals(2, deletions.get(), "what was not deleted is still there, so the hour after tries again");
+
+  }
+
+  @Test
+  @DisplayName("While the application starts, only the part runs which asks no BPMS")
+  public void theStartAsksNoBpms() {
+
+    cleanup.start();
+    io.vanillabp.integration.test.utils.Await.until(() -> atTheStart.get() == 1, "the run at the start");
+
+    assertEquals(0, deletions.get(), "no adapter is ready to answer while the application starts");
 
   }
 

@@ -56,7 +56,9 @@ public class OutboxRedispatchMitigationTest {
                 + DATASOURCE_URL_PATTERN.formatted(database),
             "--vanillabp.outbox.poll-interval="
                 + pollInterval,
-            "--vanillabp.outbox.attempt-frequency=PT0.5S");
+            "--vanillabp.outbox.attempt-frequency=PT0.5S",
+            // a skipped dispatch is said at DEBUG
+            "--logging.level.io.vanillabp.integration.adapter.migration.processservice=DEBUG");
 
   }
 

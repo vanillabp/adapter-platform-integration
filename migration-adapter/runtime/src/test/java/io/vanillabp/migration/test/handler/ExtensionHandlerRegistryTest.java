@@ -1402,6 +1402,9 @@ public class ExtensionHandlerRegistryTest {
     logWatcher.start();
     final var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
         .getLogger(io.vanillabp.integration.adapter.migration.handler.ExtensionHandlerRegistry.class);
+    final var levelBefore = logger.getLevel();
+    // the report has a line per extension and BPMN process, so it is said at DEBUG
+    logger.setLevel(ch.qos.logback.classic.Level.DEBUG);
     logger.addAppender(logWatcher);
     try {
       work.run();
@@ -1412,6 +1415,7 @@ public class ExtensionHandlerRegistryTest {
           .toList();
     } finally {
       logger.detachAppender(logWatcher);
+      logger.setLevel(levelBefore);
     }
 
   }

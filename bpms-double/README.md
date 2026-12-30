@@ -187,6 +187,12 @@ and the same line for phase two. `Completing task`, `Canceling task`, `Completin
 and `Starting workflow by message` follow the same form. The awareness checks log
 `Checking awareness of task` and `Checking awareness of workflow`.
 
+The double also writes the steps of an adapter into the DEBUG trail of an action, to the logger
+`io.vanillabp.trail`: `RECEIVED_FROM_BPMS` and `HANDED_BACK_TO_BPMS` around a delivery, `CALLING_BPMS`
+and `BPMS_ANSWERED` or `BPMS_REFUSED` around phase two. The names of these steps are promised, the text
+behind them is not. The double is a test tool whose INFO lines are read by tests. So it is the one
+part of VanillaBP which keeps writing at INFO while it works.
+
 ### The bean names
 
 `DummyAdapter_DeploymentService_<adapterId>` and `DummyAdapter_ProcessService_<adapterId>` on

@@ -155,7 +155,7 @@ public final class DerivedCancelations {
       return false;
     }
     log
-        .info(
+        .debug(
             "Task '{}' of workflow '{}' (BPMN process '{}' of workflow module '{}') {} - reporting "
                 + "it to the application as canceled",
             record.taskId(),

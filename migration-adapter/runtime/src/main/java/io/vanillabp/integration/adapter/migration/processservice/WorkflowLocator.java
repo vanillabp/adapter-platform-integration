@@ -343,6 +343,66 @@ public final class WorkflowLocator {
   }
 
   /**
+   * Where the answer of an election comes from. The trail prints it. So whoever wonders why an
+   * adapter was elected sees whether something VanillaBP knew decided it, or the adapters.
+   */
+  public enum Source {
+
+    /**
+     * The row which was written when the BPMS delivered the task. No adapter was asked.
+     */
+    THE_RECORD_OF_THE_TASK("the delivery record of the task names the adapter, and nobody was asked"),
+
+    /**
+     * The row which was written when the workflow started.
+     */
+    THE_ROW_OF_THE_START("the row of the start names the adapter, and the adapter confirmed it"),
+
+    /**
+     * The cache of this node.
+     */
+    THE_CACHE("the cache names the adapter, and the adapter confirmed it"),
+
+    /**
+     * Nothing named an adapter.
+     */
+    THE_ADAPTERS("the adapters were asked in turn"),
+
+    /**
+     * The row of the start named an adapter which did not confirm it.
+     */
+    THE_ADAPTERS_AFTER_THE_ROW(
+        "the other adapters were asked in turn, because the adapter which the row of the start names did not confirm it"),
+
+    /**
+     * The cache named an adapter which did not confirm it.
+     */
+    THE_ADAPTERS_AFTER_THE_CACHE(
+        "the other adapters were asked in turn, because the adapter which the cache names did not confirm it");
+
+    private final String wording;
+
+    Source(
+        final String wording) {
+
+      this.wording = wording;
+
+    }
+
+    /**
+     * What the trail says about this source.
+     *
+     * @return The words, without a value in them
+     */
+    public String wording() {
+
+      return wording;
+
+    }
+
+  }
+
+  /**
    * The outcome of a walk which did not fail. Either an adapter answered
    * {@link WorkflowAwareness#ACTIVE} (execute the operation there), or
    * {@link WorkflowAwareness#COMPLETED} (the operation is a no-op). Or every adapter answered
@@ -362,11 +422,13 @@ public final class WorkflowLocator {
    * @param hintedAdapterId The adapter to which a cache hint pointed, or <code>null</code> if
    *        there was none. It is also <code>null</code> where the hint proved right, because
    *        then the adapter is the answer itself
+   * @param source Where the answer comes from
    */
   public record Location<A>(
                             WorkflowAwareness awareness,
                             MigratableProcessService<A> adapter,
-                            String hintedAdapterId) {
+                            String hintedAdapterId,
+                            Source source) {
 
     /**
      * Tells the two unknown answers apart: a workflow whose BPMS has not caught up yet, and an
@@ -465,6 +527,11 @@ public final class WorkflowLocator {
         hint == null
             ? null
             : hint.adapterId(),
+        hint == null
+            ? Source.THE_ADAPTERS
+            : hint.isCached()
+                ? Source.THE_ADAPTERS_AFTER_THE_CACHE
+                : Source.THE_ADAPTERS_AFTER_THE_ROW,
         subject,
         patience);
 
@@ -486,6 +553,13 @@ public final class WorkflowLocator {
                       String adapterId,
                       String workflowId,
                       boolean isCached) {
+
+    private Source source() {
+
+      return isCached ? Source.THE_CACHE : Source.THE_ROW_OF_THE_START;
+
+    }
+
   }
 
   /**
@@ -581,7 +655,7 @@ public final class WorkflowLocator {
           // the start row proved right. The next operation reads the cache and skips the row
           cache.put(workflowModuleId, bpmnProcessId, serializedAggregateId, cachedAdapterId, hint.workflowId());
         }
-        return new Location<>(awareness, cachedAdapter, null);
+        return new Location<>(awareness, cachedAdapter, null, hint.source());
       }
       case COMPLETED -> {
         // the workflow ended. The hint is marked and not dropped. So the same adapter answers
@@ -592,7 +666,7 @@ public final class WorkflowLocator {
         if (cache != null) {
           cache.putEnded(workflowModuleId, hint.bpmnProcessId(), serializedAggregateId, cachedAdapterId);
         }
-        return new Location<>(awareness, cachedAdapter, null);
+        return new Location<>(awareness, cachedAdapter, null, hint.source());
       }
       case UNKNOWN_TO_BPMS -> {
         // hints are not truth. Ask everybody else before believing that the workflow is
@@ -614,6 +688,7 @@ public final class WorkflowLocator {
       final Function<MigratableProcessService<A>, WorkflowAwareness> probe,
       final String serializedAggregateId,
       final String hintedAdapterId,
+      final Source source,
       final String subject,
       final Patience patience) {
 
@@ -628,7 +703,7 @@ public final class WorkflowLocator {
           if ((cache != null) && (serializedAggregateId != null)) {
             cache.put(workflowModuleId, bpmnProcessId, serializedAggregateId, adapter.getAdapterId());
           }
-          return new Location<>(awareness, adapter, null);
+          return new Location<>(awareness, adapter, null, source);
         }
         case COMPLETED -> {
           if ((cache != null) && (serializedAggregateId != null)) {
@@ -636,7 +711,7 @@ public final class WorkflowLocator {
             // right after the end. It is marked, so the entry lives only briefly
             cache.putEnded(workflowModuleId, bpmnProcessId, serializedAggregateId, adapter.getAdapterId());
           }
-          return new Location<>(awareness, adapter, null);
+          return new Location<>(awareness, adapter, null, source);
         }
         case UNKNOWN_TO_BPMS -> log.debug(
             "Adapter '{}' does not know {} - asking the next prioritized adapter",
@@ -645,7 +720,7 @@ public final class WorkflowLocator {
         case BPMS_UNAVAILABLE -> throw unavailable(adapter, subject, patience);
       }
     }
-    return new Location<>(WorkflowAwareness.UNKNOWN_TO_BPMS, null, hintedAdapterId);
+    return new Location<>(WorkflowAwareness.UNKNOWN_TO_BPMS, null, hintedAdapterId, source);
 
   }
 

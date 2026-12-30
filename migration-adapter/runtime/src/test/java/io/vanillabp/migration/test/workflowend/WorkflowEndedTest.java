@@ -23,9 +23,11 @@ import io.vanillabp.integration.adapter.migration.config.MigrationAdapterPropert
 import io.vanillabp.integration.adapter.migration.processservice.MigrationProcessService;
 import io.vanillabp.integration.adapter.migration.workflowtask.WorkflowTaskRegistry;
 import io.vanillabp.integration.adapter.spi.MigratableProcessService;
+import io.vanillabp.integration.adapter.spi.observability.DeliveryLogContext;
 import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedContext;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
 import io.vanillabp.integration.spi.TransactionRunner;
+import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.WorkflowEnd;
 import io.vanillabp.spi.service.WorkflowEnded;
@@ -138,6 +140,23 @@ public class WorkflowEndedTest {
 
       aggregate.setStatus("ended");
       aggregate.setEndedAs("%s@%s/%s".formatted(end.kind(), end.time(), end.endEventId()));
+
+    }
+
+  }
+
+  /**
+   * Reads the logging context the way a log pattern does, while the end is reported to it.
+   */
+  static class ReadsTheLogContextService {
+
+    private String workflowIdInTheLog;
+
+    @WorkflowEnded
+    public void ended(
+        final Aggregate aggregate) {
+
+      workflowIdInTheLog = org.slf4j.MDC.get(LogContext.WORKFLOW_ID);
 
     }
 
@@ -571,6 +590,27 @@ public class WorkflowEndedTest {
 
     assertTrue(exception.getMessage().contains("OtherProcess"));
     assertNull(persistence.aggregates.get("4715"));
+
+  }
+
+  @Test
+  @DisplayName("The id of the workflow which only the adapter told the log is there while the end is reported")
+  public void theLogKeepsTheIdWhichOnlyTheAdapterKnows() {
+
+    final var service = new ReadsTheLogContextService();
+    final var registry = registry(ReadsTheLogContextService.class, () -> service, new TransactionRunnerStub());
+    storeAggregate("e-log");
+    // the adapter names no workflow to the core on purpose, but it knows the id
+    final var end = context("e-log", WorkflowEnd.Kind.COMPLETED, null, true, "test-adapter");
+    assertNull(end.getWorkflowId());
+
+    try (var ofTheAdapter = DeliveryLogContext
+        .ofEnd(MODULE, PROCESS, end)
+        .with(LogContext.WORKFLOW_ID, "instance-1")) {
+      registry.workflowEnded(MODULE, PROCESS, end);
+    }
+
+    assertEquals("instance-1", service.workflowIdInTheLog);
 
   }
 

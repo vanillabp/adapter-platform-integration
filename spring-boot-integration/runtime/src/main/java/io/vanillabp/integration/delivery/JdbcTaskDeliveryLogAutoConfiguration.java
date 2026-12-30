@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import io.vanillabp.integration.adapter.migration.delivery.AggregateBoundWorkflowStarts;
+import io.vanillabp.integration.adapter.migration.delivery.ExpiredWorkflowStarts;
 import io.vanillabp.integration.adapter.migration.delivery.JdbcTaskDeliveryStore;
 import io.vanillabp.integration.adapter.migration.processservice.PhaseTwoRouter;
 import io.vanillabp.integration.config.VanillaBpConfigurationProperties;
@@ -72,9 +73,8 @@ public class JdbcTaskDeliveryLogAutoConfiguration {
    *          retention of delivery records (<code>vanillabp.delivery.retention</code>,
    *          falling back to <code>vanillabp.outbox.retention</code>), and for the retention
    *          of the rows about started workflows
-   * @param phaseTwoRouter Where the process services are collected. The sieve of the
-   *          workflow-start rows asks it, and only where the application switched that
-   *          sieve on. It is a provider and not the bean itself, because the router is built
+   * @param phaseTwoRouter Where the process services are collected. The cleanup of the
+   *          workflow-start rows asks it whether a workflow still runs. It is a provider and not the bean itself, because the router is built
    *          from the process-service beans. This log must not pull them in while it is
    *          created
    * @return The {@link TaskDeliveryLog} used for JPA/JDBC-persisted aggregates
@@ -88,11 +88,10 @@ public class JdbcTaskDeliveryLogAutoConfiguration {
     final var tableName = JdbcTaskDeliveryStore.tableName(vanillaBpProperties.getOutbox());
     return new JdbcTaskDeliveryLog(
         dataSource, tableName, vanillaBpProperties.resolvedDeliveryRetention(), vanillaBpProperties
-            .resolvedWorkflowStartRetention(), vanillaBpProperties
-                .keepsWorkflowStartWhileAggregateExists()
-                    ? new AggregateBoundWorkflowStarts(
-                        () -> phaseTwoRouter.getIfAvailable(), tableName)
-                    : null);
+            .resolvedWorkflowStartRetention(), new ExpiredWorkflowStarts(
+                phaseTwoRouter::getIfAvailable, vanillaBpProperties.keepsWorkflowStartWhileAggregateExists()
+                    ? new AggregateBoundWorkflowStarts(phaseTwoRouter::getIfAvailable, tableName)
+                    : null));
 
   }
 

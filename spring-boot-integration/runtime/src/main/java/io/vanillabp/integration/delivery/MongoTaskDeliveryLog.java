@@ -46,7 +46,7 @@ import lombok.extern.slf4j.Slf4j;
  * reported as done, although nothing was persisted.
  */
 @Slf4j
-public class MongoTaskDeliveryLog implements TaskDeliveryLog {
+public class MongoTaskDeliveryLog implements TaskDeliveryLog, io.vanillabp.integration.adapter.migration.delivery.WorkflowStartRows {
 
   /**
    * The outcome of a delivery which left its task open. The questions about open tasks
@@ -77,15 +77,7 @@ public class MongoTaskDeliveryLog implements TaskDeliveryLog {
 
   private final Duration workflowStartRetention;
 
-  private final io.vanillabp.integration.spi.WorkflowStartSieve workflowStartSieve;
-
-  /**
-   * How many documents about started workflows one sieved run looks at. The sieve costs one
-   * read of the application's own database per document. So a run has an upper bound, and
-   * does not take all the documents which expired while the application was stopped. The
-   * next hourly run continues, because what it kept is kept and what it deleted is gone.
-   */
-  private static final int WORKFLOW_STARTS_SIEVED_PER_RUN = 1000;
+  private final io.vanillabp.integration.adapter.migration.delivery.ExpiredWorkflowStarts expiredWorkflowStarts;
 
   private final TaskDeliveryRetentionCleanup retentionCleanup;
 
@@ -105,26 +97,25 @@ public class MongoTaskDeliveryLog implements TaskDeliveryLog {
    *          method does not run again. That is why it is a setting of its own, see
    *          decision 24 in the repository's DECISIONS.md
    * @param workflowStartRetention How long the document about a started workflow is kept,
-   *          counted from the start. It is a period of its own, because that document is
+   *          counted from the end of the workflow. It is a period of its own, because that document is
    *          read as long as somebody may ask which workflow an aggregate belongs to
-   * @param workflowStartSieve Decides per document whether it may really go once that
-   *          period passed. <code>null</code> where the application did not ask for the
-   *          second sieve
+   * @param expiredWorkflowStarts Decides which documents about started workflows may go once
+   *          their period passed
    */
   public MongoTaskDeliveryLog(
       final MongoTemplate mongoTemplate,
       final String collection,
       final Duration retention,
       final Duration workflowStartRetention,
-      final io.vanillabp.integration.spi.WorkflowStartSieve workflowStartSieve) {
+      final io.vanillabp.integration.adapter.migration.delivery.ExpiredWorkflowStarts expiredWorkflowStarts) {
 
     this.mongoTemplate = mongoTemplate;
     this.collection = collection;
     this.retention = retention;
     this.workflowStartRetention = workflowStartRetention;
-    this.workflowStartSieve = workflowStartSieve;
+    this.expiredWorkflowStarts = expiredWorkflowStarts;
     this.retentionCleanup = new TaskDeliveryRetentionCleanup(
-        collection, retention, workflowStartRetention, this::cleanUpExpiredRecords);
+        collection, retention, workflowStartRetention, this::cleanUpExpiredRecords, this::cleanUpWhatNeedsNoBpms);
     this.touches = new OpenTaskTouches(collection, this::refreshLastSeen);
 
   }
@@ -245,7 +236,9 @@ public class MongoTaskDeliveryLog implements TaskDeliveryLog {
                 .set("adapterId", workflowStart.adapterId())
                 .set("recordedAt", startedAt)
                 .set("lastSeenAt", startedAt)
-                .set("processVersion", workflowStart.processVersion()),
+                .set("processVersion", workflowStart.processVersion())
+                // the end of the earlier workflow is not the end of this one
+                .set("taskClosedAt", null),
             TaskDeliveryDocument.class,
             collection)
         .getModifiedCount() > 0;
@@ -631,6 +624,17 @@ public class MongoTaskDeliveryLog implements TaskDeliveryLog {
   }
 
   /**
+   * The part of {@link #cleanUpExpiredRecords()} which asks no BPMS. It runs while the
+   * application starts.
+   */
+  private void cleanUpWhatNeedsNoBpms() {
+
+    deleteExpiredDeliveries();
+    expiredWorkflowStarts.cleanUpEnded(this, workflowStartRetention);
+
+  }
+
+  /**
    * Refreshes the records of the open tasks which were redelivered since the last run. Then
    * it deletes the records which nobody has seen for the retention period. The background
    * cleanup runs it, and it can be called on demand, e.g. by tests. Refreshing first keeps
@@ -640,9 +644,16 @@ public class MongoTaskDeliveryLog implements TaskDeliveryLog {
    */
   public long cleanUpExpiredRecords() {
 
+    final var expiredDeliveries = deleteExpiredDeliveries();
+    return expiredDeliveries + expiredWorkflowStarts.cleanUp(this, workflowStartRetention);
+
+  }
+
+  private long deleteExpiredDeliveries() {
+
     touches.flush();
 
-    final var expiredDeliveries = mongoTemplate
+    return mongoTemplate
         .remove(
             Query
                 .query(
@@ -656,53 +667,138 @@ public class MongoTaskDeliveryLog implements TaskDeliveryLog {
             TaskDeliveryDocument.class,
             collection)
         .getDeletedCount();
-    return expiredDeliveries + cleanUpExpiredWorkflowStarts();
+
+  }
+
+  @Override
+  public int deleteEndedWorkflowStarts(
+      final Instant seenBefore) {
+
+    return (int) mongoTemplate
+        .remove(Query.query(workflowStartsSeenBefore(seenBefore, true)), TaskDeliveryDocument.class, collection)
+        .getDeletedCount();
+
+  }
+
+  @Override
+  public List<TaskDelivery> expiredWorkflowStarts(
+      final Instant seenBefore,
+      final boolean ended,
+      final int limit) {
+
+    return mongoTemplate
+        .find(
+            Query
+                .query(workflowStartsSeenBefore(seenBefore, ended))
+                .with(Sort.by(Sort.Direction.ASC, "lastSeenAt"))
+                .limit(limit),
+            TaskDeliveryDocument.class,
+            collection)
+        .stream()
+        .map(MongoTaskDeliveryLog::recordOf)
+        .toList();
+
+  }
+
+  private static Criteria workflowStartsSeenBefore(
+      final Instant seenBefore,
+      final boolean ended) {
+
+    final var expired = Criteria
+        .where("lastSeenAt")
+        .lt(seenBefore)
+        .and("recordKind")
+        .is(WORKFLOW_START)
+        .and("taskClosedAt");
+    return ended
+        ? expired.ne(null)
+        : expired.is(null);
+
+  }
+
+  @Override
+  public boolean workflowStartSeen(
+      final TaskDelivery row,
+      final Instant seenBefore,
+      final Instant seenAt) {
+
+    final var asItWasRead = theStartOf(row.deliveryKey(), row.workflowId())
+        .and("lastSeenAt")
+        .lt(seenBefore)
+        .and("taskClosedAt");
+    return mongoTemplate
+        .updateFirst(
+            Query
+                .query(
+                    row.taskClosedAt() == null
+                        ? asItWasRead.is(null)
+                        : asItWasRead.ne(null)),
+            Update.update("lastSeenAt", seenAt),
+            TaskDeliveryDocument.class,
+            collection)
+        .getModifiedCount() > 0;
 
   }
 
   /**
-   * Deletes the documents about started workflows whose own period passed. It is a period of
-   * its own, because such a document is read as long as somebody may ask which workflow an
-   * aggregate belongs to. That outlasts the workflow itself.
-   * <p>
-   * Without a sieve, this is one delete. With a sieve, the expired documents are read first,
-   * and the sieve is asked per document. Each time, that costs a read of the application's
-   * own database (see {@link io.vanillabp.integration.spi.WorkflowStartSieve}). A document
-   * which the sieve keeps stays where it is, and it is offered again at the next run.
-   *
-   * @return The number of documents deleted
+   * The document about the start of one workflow. The id of the workflow is part of it, because
+   * the document may be about a second workflow of the aggregate by now.
    */
-  private long cleanUpExpiredWorkflowStarts() {
+  private static Criteria theStartOf(
+      final String deliveryKey,
+      final String workflowId) {
 
-    if ((workflowStartRetention == null) || workflowStartRetention.isZero()) {
-      // a zero period says the documents about started workflows are kept for good
-      return 0;
-    }
-    final var expired = Query
-        .query(
-            Criteria
-                .where("lastSeenAt")
-                .lt(Instant.now().minus(workflowStartRetention))
-                .and("recordKind")
-                .is(WORKFLOW_START));
-    if (workflowStartSieve == null) {
-      return mongoTemplate
-          .remove(expired, TaskDeliveryDocument.class, collection)
-          .getDeletedCount();
-    }
-    final var mayGo = mongoTemplate
-        .find(expired.limit(WORKFLOW_STARTS_SIEVED_PER_RUN), TaskDeliveryDocument.class, collection)
-        .stream()
-        .map(MongoTaskDeliveryLog::recordOf)
-        .filter(row -> Boolean.TRUE.equals(workflowStartSieve.mayBeDeleted(row)))
-        .map(TaskDelivery::deliveryKey)
-        .toList();
-    if (mayGo.isEmpty()) {
-      return 0;
-    }
+    return Criteria
+        .where("_id")
+        .is(deliveryKey)
+        .and("recordKind")
+        .is(WORKFLOW_START)
+        .and("workflowId")
+        .is(workflowId);
+
+  }
+
+  @Override
+  public boolean recordWorkflowEnd(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String workflowAggregateId,
+      final String workflowId,
+      final Instant endedAt) {
+
+    retentionCleanup.aDeliveryWasRecorded();
+    final var key = io.vanillabp.integration.spi.WorkflowStartKey
+        .of(workflowModuleId, bpmnProcessId, workflowAggregateId);
+    // a BPMS which does not name the workflow which ended: a document written after the end
+    // belongs to a later workflow of the aggregate
+    final var ofThisWorkflow = workflowId != null
+        ? theStartOf(key, workflowId)
+        : Criteria
+            .where("_id")
+            .is(key)
+            .and("recordKind")
+            .is(WORKFLOW_START)
+            .and("recordedAt")
+            .lte(endedAt);
     return mongoTemplate
+        .updateFirst(
+            Query.query(ofThisWorkflow.and("taskClosedAt").is(null)),
+            Update
+                .update("taskClosedAt", endedAt)
+                .set("lastSeenAt", endedAt),
+            TaskDeliveryDocument.class,
+            collection)
+        .getModifiedCount() > 0;
+
+  }
+
+  @Override
+  public int deleteWorkflowStart(
+      final TaskDelivery row) {
+
+    return (int) mongoTemplate
         .remove(
-            Query.query(Criteria.where("_id").in(mayGo)),
+            Query.query(theStartOf(row.deliveryKey(), row.workflowId())),
             TaskDeliveryDocument.class,
             collection)
         .getDeletedCount();

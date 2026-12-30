@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import io.vanillabp.integration.adapter.migration.config.AdapterProperties;
 import io.vanillabp.integration.adapter.migration.config.DeliveryProperties;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.adapter.migration.observability.CoreStep;
 import io.vanillabp.integration.adapter.migration.observability.VanillaBpMetrics;
 import io.vanillabp.integration.adapter.migration.workflowtask.TaskDeliveryIdentity;
 import io.vanillabp.integration.adapter.migration.workflowtask.TaskDeliveryKey;
@@ -28,6 +29,7 @@ import io.vanillabp.integration.spi.PhaseOperation;
 import io.vanillabp.integration.spi.PhaseTwoCall;
 import io.vanillabp.integration.spi.TaskDelivery;
 import io.vanillabp.integration.spi.TaskDeliveryLog;
+import io.vanillabp.integration.spi.observability.DebugTrail;
 import io.vanillabp.integration.spi.startup.StartupTopic;
 import lombok.extern.slf4j.Slf4j;
 
@@ -395,7 +397,8 @@ public final class DeliveryRecords {
     if (recorded.isEmpty()) {
       return recorded;
     }
-    log.info(
+    DebugTrail.step(CoreStep.ANSWERED_FROM_RECORD, "{}", recorded.get().kind());
+    log.debug(
         "Skipping the repeated delivery of task '{}' (BPMN process '{}' of workflow module "
             + "'{}', aggregate '{}'): it was processed before, reporting the recorded outcome "
             + "{} again",
@@ -1009,6 +1012,36 @@ public final class DeliveryRecords {
   }
 
   /**
+   * Writes the end of a workflow into the row about its start. The row is kept for its period
+   * from then on, and the BPMS is not asked about this workflow any more.
+   * <p>
+   * The row may be under each process id this workflow service serves, because the process may
+   * have been renamed while the workflow ran.
+   *
+   * @param workflowAggregateId The workflow aggregate of the workflow
+   * @param workflowId The BPMS' own id of the workflow, <code>null</code> where the BPMS did not
+   *          name it
+   * @param endedAt When it ended
+   */
+  void recordWorkflowEnd(
+      final Object workflowAggregateId,
+      final String workflowId,
+      final Instant endedAt) {
+
+    final var deliveryLog = resolveLog();
+    if (deliveryLog == null) {
+      return;
+    }
+    for (final var servedId : bpmnProcessIdsToReadUnder) {
+      if (deliveryLog
+          .recordWorkflowEnd(workflowModuleId, servedId, workflowAggregateId.toString(), workflowId, endedAt)) {
+        return;
+      }
+    }
+
+  }
+
+  /**
    * Whether an ended workflow of this BPMN process releases the records of its processed task
    * deliveries (<code>vanillabp.delivery.release-on-workflow-end</code>, which can be set per
    * workflow module).
@@ -1573,7 +1606,7 @@ public final class DeliveryRecords {
     return new WorkflowLocator.Location<>(
         taskIsOpen
             ? WorkflowAwareness.ACTIVE
-            : WorkflowAwareness.COMPLETED, adapter, null);
+            : WorkflowAwareness.COMPLETED, adapter, null, WorkflowLocator.Source.THE_RECORD_OF_THE_TASK);
 
   }
 

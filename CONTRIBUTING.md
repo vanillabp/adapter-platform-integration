@@ -276,6 +276,40 @@ message and the pull request included.
 Two of the rules named above are easy to forget while you write code. So the next two sections spell
 them out again.
 
+## Nothing at INFO during normal work
+
+> After the start, no line of `io.vanillabp` is at INFO. What somebody has to act on is a WARN or an
+> ERROR. Everything else is DEBUG, and every step of an action is in the trail.
+
+Why this is a rule: an application must get a clean log without setting `io.vanillabp` to WARN. And
+whoever sets it to WARN no longer sees a start say what it deployed.
+
+What this asks for in practice:
+
+- **A start may say a few lines at INFO.** One line per BPMN process, per task or per method is not a
+  few. An application with thirty processes would get thirty of them. Such a line is DEBUG.
+- **A line which tells somebody to do something is not INFO.** It is a WARN. Do not lower a WARN or an
+  ERROR to get a quiet log.
+- **A step between user code and the BPMS is written with `DebugTrail.step`**, and its name is a
+  constant of `CoreStep`. What a store does with an outbox entry is written with `OutboxTrail`, in
+  every store. The line then carries the values of `LogContext`. A new way into the core
+  opens a `LogContext` first.
+- **A line names what a reader needs to find the instance**, in the application and in the tool of the
+  BPMS: the workflow module, the BPMN process and the id of the workflow aggregate. It adds the BPMS's
+  own ids where they are known, and the iteration in a multi-instance activity.
+- **Ids and names only.** The value of an attribute of the aggregate or of a process variable never
+  goes into the log, at no level. Such a value may be personal data. There is one exception: the
+  correlation id of a message. Without it, nobody can search for a message which did not arrive. The
+  application chooses that value. It is rarely a real business value, and it should never be one which
+  needs protection. The message of an exception may
+  hold one too, so a line of the trail names the class of the exception. The exception itself belongs
+  to the WARN or the ERROR which somebody has to act on.
+
+[`TheTrailToTheBpmsTest`](./spring-boot-integration/integration-tests/outbox-jpa-integration-test/src/test/java/io/vanillabp/integration/test/outbox/TheTrailToTheBpmsTest.java)
+and `TheTrailOfADeliveryTest` hold this once per platform. The steps are listed in
+[the trail of an action](./migration-adapter/README.md#the-trail-of-an-action). What an adapter writes
+is in [`ADAPTER-AUTHORS.md`](./migration-adapter/ADAPTER-AUTHORS.md#310-showing-your-steps-in-the-log).
+
 ## A promise is part of the behavior
 
 > A javadoc, `README.md` or wiki sentence which promises behavior is part of the behavior. Either a

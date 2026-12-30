@@ -187,7 +187,7 @@ public class SecondaryProcessValidationTest {
           "the adapter id the outbox names was not reported at all: "
               + captured);
       Assertions.assertTrue(
-          captured.contains("BPMN process '%s'".formatted(OLD_PROCESS)),
+          captured.contains("adapter id '%s', process '%s'".formatted(UNCONFIGURED_ADAPTER, OLD_PROCESS)),
           "the report does not name the secondary BPMN process the leftovers sit under: "
               + captured);
       Assertions.assertTrue(

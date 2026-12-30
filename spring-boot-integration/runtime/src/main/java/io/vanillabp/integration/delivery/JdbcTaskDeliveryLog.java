@@ -41,7 +41,7 @@ public class JdbcTaskDeliveryLog implements TaskDeliveryLog, JdbcConnectionAcces
 
   private final Duration workflowStartRetention;
 
-  private final io.vanillabp.integration.spi.WorkflowStartSieve workflowStartSieve;
+  private final io.vanillabp.integration.adapter.migration.delivery.ExpiredWorkflowStarts expiredWorkflowStarts;
 
   private final TaskDeliveryRetentionCleanup retentionCleanup;
 
@@ -58,27 +58,25 @@ public class JdbcTaskDeliveryLog implements TaskDeliveryLog, JdbcConnectionAcces
    *          That is why it is a setting of its own, see decision 24 in the repository's
    *          DECISIONS.md
    * @param workflowStartRetention How long the row about a started workflow is kept,
-   *          counted from the start. It is a period of its own. That row is read as long as
-   *          somebody may ask which workflow an aggregate belongs to, and that outlasts the
-   *          workflow
-   * @param workflowStartSieve Decides per row whether it may really go once that period
-   *          passed. <code>null</code> where the application did not ask for the second
-   *          sieve
+   *          counted from the end of the workflow. It is a period of its own. That row is
+   *          read as long as somebody may ask which workflow an aggregate belongs to, and
+   *          that outlasts the workflow
+   * @param expiredWorkflowStarts Decides which of those rows may go once that period passed
    */
   public JdbcTaskDeliveryLog(
       final DataSource dataSource,
       final String tableName,
       final Duration retention,
       final Duration workflowStartRetention,
-      final io.vanillabp.integration.spi.WorkflowStartSieve workflowStartSieve) {
+      final io.vanillabp.integration.adapter.migration.delivery.ExpiredWorkflowStarts expiredWorkflowStarts) {
 
     this.dataSource = dataSource;
     this.store = new JdbcTaskDeliveryStore(this, tableName);
     this.retention = retention;
     this.workflowStartRetention = workflowStartRetention;
-    this.workflowStartSieve = workflowStartSieve;
+    this.expiredWorkflowStarts = expiredWorkflowStarts;
     this.retentionCleanup = new TaskDeliveryRetentionCleanup(
-        tableName, retention, workflowStartRetention, this::cleanUpExpiredRecords);
+        tableName, retention, workflowStartRetention, this::cleanUpExpiredRecords, this::cleanUpWhatNeedsNoBpms);
 
   }
 
@@ -102,6 +100,17 @@ public class JdbcTaskDeliveryLog implements TaskDeliveryLog, JdbcConnectionAcces
   }
 
   /**
+   * The part of {@link #cleanUpExpiredRecords()} which asks no BPMS. It runs while the
+   * application starts.
+   */
+  private void cleanUpWhatNeedsNoBpms() {
+
+    store.deleteExpired(retention);
+    expiredWorkflowStarts.cleanUpEnded(store, workflowStartRetention);
+
+  }
+
+  /**
    * Refreshes the records of the open tasks which were redelivered since the last run. Then
    * it deletes the records whose retention period passed. Then it deletes the rows about
    * started workflows whose own period passed. The background cleanup runs it, and it can
@@ -113,12 +122,20 @@ public class JdbcTaskDeliveryLog implements TaskDeliveryLog, JdbcConnectionAcces
   public int cleanUpExpiredRecords() {
 
     final var expiredDeliveries = store.deleteExpired(retention);
-    if ((workflowStartRetention == null) || workflowStartRetention.isZero()) {
-      // a zero period says the rows about started workflows are kept for good. An
-      // application whose aggregates live forever asks for that
-      return expiredDeliveries;
-    }
-    return expiredDeliveries + store.deleteExpiredWorkflowStarts(workflowStartRetention, workflowStartSieve);
+    return expiredDeliveries + expiredWorkflowStarts.cleanUp(store, workflowStartRetention);
+
+  }
+
+  @Override
+  public boolean recordWorkflowEnd(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String workflowAggregateId,
+      final String workflowId,
+      final java.time.Instant endedAt) {
+
+    retentionCleanup.aDeliveryWasRecorded();
+    return store.recordWorkflowEnd(workflowModuleId, bpmnProcessId, workflowAggregateId, workflowId, endedAt);
 
   }
 

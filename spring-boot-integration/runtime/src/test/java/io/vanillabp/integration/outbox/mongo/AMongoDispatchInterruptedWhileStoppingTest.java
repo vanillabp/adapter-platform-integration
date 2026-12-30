@@ -161,6 +161,7 @@ public class AMongoDispatchInterruptedWhileStoppingTest {
 
     whatWasLogged.start();
     dispatcherLog = (Logger) LoggerFactory.getLogger(MongoPhaseTwoOutboxDispatcher.class);
+    dispatcherLog.setLevel(Level.DEBUG);
     dispatcherLog.addAppender(whatWasLogged);
 
     handlerOfThisJvm = Thread.getDefaultUncaughtExceptionHandler();
@@ -219,8 +220,8 @@ public class AMongoDispatchInterruptedWhileStoppingTest {
     }
 
     final var line = lineAbout(entry, "because this node is stopping");
-    // a stop is the normal case, so the line reads like a stop reads elsewhere
-    assertEquals(Level.INFO, line.getLevel());
+    // a stop is the normal case and nobody has to do anything about it
+    assertEquals(Level.DEBUG, line.getLevel());
     assertTrue(line.getFormattedMessage().contains("was interrupted"), line.getFormattedMessage());
     assertTrue(
         line.getFormattedMessage().contains("dispatched once its lease runs out"),

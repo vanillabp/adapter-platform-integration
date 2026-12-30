@@ -15,8 +15,9 @@ import io.vanillabp.integration.spi.startup.StartupTopic;
 
 /**
  * Warns about a <code>&#64;WorkflowTask</code> method which names a multi-instance element that
- * none of its tasks runs in. The item of that element never reaches the method, so its
- * parameter is always <code>null</code>.
+ * none of its tasks runs in. The BPMS never supplies that element, so VanillaBP cannot bind the
+ * parameter. The delivery of such a task fails before the method runs. A resolver bean which
+ * names the element is called without it and decides itself.
  * <p>
  * The adapter reads the chain of multi-instance elements around each task
  * ({@link BpmnTaskSpec#multiInstanceElements()}). The core knows which elements a method names
@@ -27,8 +28,10 @@ import io.vanillabp.integration.spi.startup.StartupTopic;
  * The check stays silent where it cannot see everything:
  * <ul>
  * <li>an adapter does not report the chain, or cannot read the model of a held version;</li>
- * <li>the process may be called by another one of the same workflow aggregate, and the element
- * is not known in the process itself. Then it may be an element of the calling process.</li>
+ * <li>the process may be called by another one of the same workflow aggregate. A task of it is
+ * told the rounds of its caller as well, and the core does not see the caller's call activities.
+ * An element of that id in the called process proves nothing, because the two processes may use
+ * the same id.</li>
  * </ul>
  * It is a WARNING and never a refusal. A refusal in a later release would end the start of an
  * application which started the day before on the same code and the same models. See decision
@@ -127,9 +130,6 @@ class MultiInstanceElementsNeverReached {
     final var reached = new LinkedHashSet<String>();
     // per model the method serves a task in: the elements which that task does run in
     final var whereItRuns = new LinkedHashMap<String, Set<String>>();
-    // the elements known in each process which another one may call. An element which such a
-    // process does not know may belong to its caller
-    final var elementsOfCallableProcesses = new LinkedHashMap<String, Set<String>>();
     for (final var registration : registrations) {
       for (final var model : models) {
         if (!model
@@ -148,9 +148,7 @@ class MultiInstanceElementsNeverReached {
             return;
           }
           if (registration.mayBeCalled()) {
-            elementsOfCallableProcesses
-                .computeIfAbsent(model.bpmnProcessId(), process -> new LinkedHashSet<>())
-                .addAll(elementsOf(model));
+            return; // the caller may supply every element the method names
           }
           reached.addAll(task.multiInstanceElements());
           whereItRuns
@@ -170,10 +168,6 @@ class MultiInstanceElementsNeverReached {
         .flatMap(List::stream)
         .distinct()
         .filter(element -> !reached.contains(element))
-        .filter(element -> elementsOfCallableProcesses
-            .values()
-            .stream()
-            .allMatch(elements -> elements.contains(element)))
         .toList();
     if (neverReached.isEmpty()) {
       return;
@@ -184,7 +178,9 @@ class MultiInstanceElementsNeverReached {
             "method '%s' of workflow module '%s'".formatted(method, workflowModuleId),
             """
                 The method reads the item of multi-instance element %s, but none of its tasks runs in \
-                that element. So the parameter is always null. The tasks of the method run here:
+                that element. So the delivery of such a task fails before the method runs, and the BPMS \
+                treats the task as failed. If a resolver bean names the element, the bean is called \
+                without it. The tasks of the method run here:
                 %s
                 Name an element the task runs in, or remove the parameter."""
                 .formatted(
@@ -194,20 +190,6 @@ class MultiInstanceElementsNeverReached {
                         .stream()
                         .map(MultiInstanceElementsNeverReached::describe)
                         .collect(Collectors.joining("\n"))));
-
-  }
-
-  /** Every multi-instance element which some task of the model runs in. */
-  private static Set<String> elementsOf(
-      final Model model) {
-
-    return model
-        .tasks()
-        .stream()
-        .map(BpmnTaskSpec::multiInstanceElements)
-        .filter(java.util.Objects::nonNull)
-        .flatMap(List::stream)
-        .collect(Collectors.toSet());
 
   }
 

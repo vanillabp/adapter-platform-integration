@@ -268,17 +268,17 @@ or a false calm. The probe itself is where unreachability shows up. It is one qu
 operation, the price of locating by asking. Health may add to the MESSAGE ("this adapter has been
 reporting itself unreachable since 12:04"). It does not replace the question.
 
-What this leaves open is named, not closed. A hint lives as long as the start row
-(`vanillabp.delivery.workflow-start-retention`, thirty days), not just the hour of the cache. Take a
-workflow operation which carries a stale hint: the workflow ended, and its BPMS already forgot it
-inside that period. That operation is planned instead of refused at the call. Its entry is repeated
-and finally blocked, and that is where it becomes visible. The more common case is an ended workflow
-which the BPMS still knows. It keeps answering `COMPLETED` and stays a warned no-op. An earlier,
-ended workflow of the same aggregate is told apart from the one which a re-dispatched START is about
-by the moment the entry was planned, for the row and for the probe (decision 116). An entry planned
-before that moment was recorded has none. For such an entry, a second start whose first attempt
-failed before it created anything is still skipped. And an operation on a workflow costs one read by
-primary key, only where the cache has no hint.
+What this leaves open is named, not closed. A hint lives as long as the start row (until thirty days
+after the end of the workflow, `vanillabp.delivery.workflow-start-retention`), not just the hour of
+the cache. Take a workflow operation which carries a stale hint: the workflow ended, and its BPMS
+already forgot it inside that period. That operation is planned instead of refused at the call. Its
+entry is repeated and finally blocked, and that is where it becomes visible. The more common case is
+an ended workflow which the BPMS still knows. It keeps answering `COMPLETED` and stays a warned
+no-op. An earlier, ended workflow of the same aggregate is told apart from the one which a
+re-dispatched START is about by the moment the entry was planned, for the row and for the probe
+(decision 116). An entry planned before that moment was recorded has none. For such an entry, a
+second start whose first attempt failed before it created anything is still skipped. And an
+operation on a workflow costs one read by primary key, only where the cache has no hint.
 
 ### 6. A processed delivery is written down, and a redelivery is answered from the record
 
@@ -1460,10 +1460,11 @@ are created when the application does work. So an application which does no work
 delete, and its database sees no statement from here.
 
 What remains is the last batch before an application went quiet. Those records are kept until the
-application is used again, or until it restarts, because the run at startup stays. This costs disk
-space and never correctness. Keeping a delivery record LONGER is the safe side of the window which
-entry 24 splits out. A record which is still there answers a redelivery from the record. A record
-which is gone runs the `@WorkflowTask` method a second time.
+application is used again, or until it restarts, because the run at startup stays. It asks no BPMS.
+A run which may ask follows five minutes later. This costs disk space and never correctness. Keeping
+a delivery record LONGER is the safe side of the window which entry 24 splits out. A record which is
+still there answers a redelivery from the record. A record which is gone runs the `@WorkflowTask`
+method a second time.
 
 The alternative was to ask first whether anything is old enough, and to skip the transaction where
 nothing is. It was rejected because the question is itself a statement, one per hour per store. That
@@ -1922,7 +1923,7 @@ every handler.
 
 **One list serves both ways.** `TextValueTypes` names the types for which a value travels as text,
 and the text each of them travels as. The way out writes that text, and the way back reads exactly
-that text and nothing else. The list holds an enum (by the name of its constant), `UUID`, `Instant`,
+that text and nothing else. A point in time is also read in the form of FEEL. The list holds an enum (by the name of its constant), `UUID`, `Instant`,
 `LocalDate`, `LocalTime`, `LocalDateTime`, `OffsetDateTime`, `OffsetTime`, `ZonedDateTime`, `Year`,
 `YearMonth`, `MonthDay`, `Duration`, `Period`, `ZoneId`, `ZoneOffset`, `java.util.Date` and
 `java.util.TimeZone`. Nothing can promise anything about a form the platform never writes. So a text
@@ -2498,7 +2499,8 @@ the plain one. It decides from the STATE of the workflow, not from the kind of t
 - the BPMS holds no name: somebody started this workflow past VanillaBP. The
   `@WorkflowStartedByBpms` method builds the aggregate and names it, and the adapter writes that
   name into the BPMS.
-- the BPMS holds a name which no workflow aggregate carries: the start is refused. The message says
+- the BPMS holds a name which no workflow aggregate carries, unless it is the id of the workflow
+  which called it: the start is refused. The message says
   that VanillaBP names a workflow, names the value the BPMS holds, and says where it is kept.
 - an unnamed start reaches a process without such a method: the start is refused, and the message
   carries the method to write. That is a runtime refusal, so the BPMS makes an incident of it.
@@ -3267,8 +3269,8 @@ above was waiting for. So the refusal reads it before it words the message. Step
   its workflow aggregate was deleted. The message says that, and nothing about another application.
 - No start row, while the delivery log can be read: most likely another application owns the
   workflow. The message says so first. It still names the other reading, because a workflow which
-  started before VanillaBP 2, or longer ago than `vanillabp.delivery.workflow-start-retention`, has
-  no row either.
+  started before VanillaBP 2, or which ended longer ago than
+  `vanillabp.delivery.workflow-start-retention`, has no row either.
 - Where no row can be expected or read, both situations are named as before. That is the case when
   there is no delivery log, when it cannot be read, when the delivery names no workflow, or when the
   row names another workflow of the same aggregate id. A task of a called process falls into the
@@ -3859,7 +3861,8 @@ nobody can repeat that delivery. A start row is read for as long as somebody may
 an aggregate belongs to, and that outlasts the workflow. Changes to an aggregate keep arriving after
 its workflow ended: from the application's own `@WorkflowEnded` method, and from whoever maintains
 the business data of a finished case. So `vanillabp.delivery.workflow-start-retention` is a period of
-its own, thirty days by default and counted from the start. And `releaseRecordsOf` leaves the row
+its own, thirty days by default and counted from the end of the workflow. Where VanillaBP was not told
+the end, the cleanup asks the BPMS once the period passed. And `releaseRecordsOf` leaves the row
 where it is when a workflow ends. Nothing about correctness depends on the number. Once it has
 passed, the id is no longer known. A caller which wanted to report a changed aggregate then finds no
 id, and the report is dropped without a word.
@@ -3868,17 +3871,18 @@ The aggregate is a second filter next to the period, and it is off by default. A
 The exact question is whether anybody can still ask about that aggregate.
 `AggregatePersistenceAware#loadById` answers it: the aggregate, or `null` where there is none. So
 `vanillabp.delivery.keep-workflow-start-while-aggregate-exists` deletes a row past its period only
-where the aggregate is gone. The path from a row to that persistence is
-`PhaseTwoRouter#processServiceOf`, where both platforms register every process service. From there
-it is `MigrationProcessService#loadWorkflowAggregate`, which converts the serialized id. A dispatched
-outbox entry already walks that path. Every answer except a plain "gone" keeps the row. A persistence
-which does not implement `loadById` answers with an `UnsupportedOperationException`. Reading that as
-"gone" would delete exactly the rows which nobody can write again. It is said once per store.
+where the aggregate is gone. This comes on top of the question whether the workflow still runs. The
+path from a row to that persistence is `PhaseTwoRouter#processServiceOf`, where both platforms
+register every process service. From there it is `MigrationProcessService#loadWorkflowAggregate`,
+which converts the serialized id. A dispatched outbox entry already walks that path. Every answer
+except a plain "gone" keeps the row. A persistence which does not implement `loadById` answers with
+an `UnsupportedOperationException`. Reading that as "gone" would delete exactly the rows which
+nobody can write again. It is said once per store.
 
-Off costs nothing, and it leaves the period as the rule an installation can rely on. On costs one
-read of the application's own database per expired row. That is why it has to be switched on and is
-not on by default. An installation with many short-lived workflows would pay per workflow for a
-question nobody asked. The number which would decide it the other way is how long an aggregate
+Off costs no read of the application's database. The period, counted from the end, decides alone. On
+costs one read of the application's own database per expired row. That is why it has to be switched
+on and is not on by default. An installation with many short-lived workflows would pay per workflow
+for a question nobody asked. The number which would decide it the other way is how long an aggregate
 typically outlives its workflow, and that belongs to an application, not to us. What was measured:
 the store side of one filtered pass took 15 ms at 100 expired rows, 22 ms at 1000 and 23 ms at 10000
 on H2 in memory, against 11, 14 and 67 ms for the plain delete. The 10000 case is the cap, which
@@ -6057,8 +6061,8 @@ words. The gruelbox store says it in its own repository.
 ### 153. A handler which names an element it never runs in is warned about, never refused
 
 A `@WorkflowTask` method can name a multi-instance element with `@MultiInstanceElement` which its task
-does not run in at all. Then the item of that element never reaches the task, and the parameter is
-`null` at runtime without a word. Today nobody reports it. The adapter reads the chain of
+does not run in at all. Then VanillaBP cannot bind the parameter, and the delivery of the task fails
+before the method runs. Today nobody reports it. The adapter reads the chain of
 multi-instance elements of a task, and the core knows the methods and their version ranges, but
 nothing compares the two.
 
@@ -6071,8 +6075,8 @@ that to an application which did not change. A warning keeps the finding, and th
 What the warning has to respect, so that it does not name a method which is right:
 
 - An element of the CALLING process is not part of the model of the called one. A multi-instance
-  chain can cross a call activity, and the core links the chains only once the whole workflow module
-  is wired. So the check runs on the linked chain, or it does not report an element it cannot see.
+  chain can cross a call activity. The core does not see call activities, and both processes may use one
+  element id. So the check says nothing about a process which another one may call.
 - A method may serve several versions of a process, and their models may have different chains. An
   element counts as reachable when one version the method serves has it in the chain of the task.
 

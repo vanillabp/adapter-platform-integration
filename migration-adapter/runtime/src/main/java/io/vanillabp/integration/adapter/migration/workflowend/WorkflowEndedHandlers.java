@@ -10,9 +10,11 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.vanillabp.integration.adapter.migration.observability.CoreStep;
 import io.vanillabp.integration.adapter.migration.processservice.MigrationProcessService;
 import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedContext;
 import io.vanillabp.integration.spi.TransactionRunner;
+import io.vanillabp.integration.spi.observability.DebugTrail;
 
 /**
  * The <code>&#64;WorkflowEnded</code> methods of the application, per workflow module and
@@ -260,7 +262,16 @@ public class WorkflowEndedHandlers {
     final var recordedBefore = Instant.now();
 
     final var handler = handlerOf(processService, context);
-    if ((handler == null) && !releaseRecords) {
+    if (handler == null) {
+      DebugTrail.step(CoreStep.DELIVERY_SKIPPED, "no @WorkflowEnded method wants this end");
+    }
+    // the end goes into the row about the start of this workflow, whether or not anybody else
+    // wants it. An embedded BPMS ends the workflow in the transaction which runs here, so the
+    // row belongs to it. A remote BPMS has ended the workflow for good. There the row is only a
+    // hint, and it is written after the work of the application, so it cannot end its transaction
+    final var embedded = context.runInCurrentTransaction();
+    if (!embedded && (handler == null) && !releaseRecords) {
+      writeDownTheEnd(processService, context);
       return;
     }
 
@@ -270,6 +281,9 @@ public class WorkflowEndedHandlers {
       }
       if (releaseRecords) {
         processService.releaseDeliveryRecords(context.getWorkflowAggregateId(), recordedBefore);
+      }
+      if (embedded) {
+        writeDownTheEnd(processService, context);
       }
       return null;
     };
@@ -284,8 +298,20 @@ public class WorkflowEndedHandlers {
             context.getWorkflowAggregateId(),
             handler != null
                 ? "reporting the end of the workflow"
-                : "releasing the task-delivery records of the ended workflow",
+                : "writing down the end of the workflow",
             transactionalWork);
+    if (!embedded) {
+      writeDownTheEnd(processService, context);
+    }
+
+  }
+
+  private static <A> void writeDownTheEnd(
+      final MigrationProcessService<A> processService,
+      final WorkflowEndedContext context) {
+
+    processService
+        .writeDownTheWorkflowEnd(context.getWorkflowAggregateId(), context.getWorkflowId(), context.getEndTime());
 
   }
 
@@ -304,7 +330,7 @@ public class WorkflowEndedHandlers {
       // NOT an error. An application may delete the aggregate of a workflow which ended,
       // and a notification delivered again would find nothing either
       log
-          .info(
+          .debug(
               "The workflow aggregate '{}' of BPMN process '{}' (workflow module '{}') does not "
                   + "exist (any more) - the end of that workflow is not reported to '{}'",
               context.getWorkflowAggregateId(),
@@ -313,8 +339,13 @@ public class WorkflowEndedHandlers {
               handler.describe());
       return;
     }
+    final var aggregateClass = processService.getWorkflowAggregateClass().getName();
+    DebugTrail.step(CoreStep.AGGREGATE_LOADED, "'{}'", aggregateClass);
+    DebugTrail.step(CoreStep.CALLING_USER_CODE, "'{}'", handler.describe());
     handler.invoke(workflowAggregate, context);
+    DebugTrail.step(CoreStep.USER_CODE_RETURNED, "'{}'", handler.describe());
     processService.saveWorkflowAggregate(workflowAggregate);
+    DebugTrail.step(CoreStep.AGGREGATE_SAVED, "'{}'", aggregateClass);
 
   }
 

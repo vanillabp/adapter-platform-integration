@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import io.vanillabp.integration.spi.PhaseTwoCall;
 import io.vanillabp.integration.spi.PhaseTwoOutbox;
+import io.vanillabp.integration.spi.observability.OutboxTrail;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -204,11 +205,13 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox {
     var dedupKey = idempotencyKey == null ? entryId : idempotencyKey;
     if (waiting != null) {
       if (!call.replacesWhatIsStillWaiting()) {
-        logDiscardedSchedule(call);
+        OutboxTrail.of(call, null).discarded();
         return false;
       }
       if (replacePendingEntry(waiting, call, now)) {
-        triggerPollAfterCommit();
+        final var trail = OutboxTrail.of(call, waiting.getId());
+        trail.replaced();
+        triggerPollAfterCommit(trail);
         return true;
       }
       // a poller claimed the entry between the read and the update. It runs to its end,
@@ -224,7 +227,7 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox {
     try {
       mongoTemplate.insert(entry, collection);
     } catch (DuplicateKeyException e) {
-      logDiscardedSchedule(call);
+      OutboxTrail.of(call, null).discarded();
       return false;
     }
 
@@ -235,7 +238,9 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox {
       dispatcher.getPayloadStore().write(call);
     }
 
-    triggerPollAfterCommit();
+    final var trail = OutboxTrail.of(call, entryId);
+    trail.planned();
+    triggerPollAfterCommit(trail);
 
     return true;
 
@@ -323,7 +328,6 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox {
     if (replacedReference != null) {
       dispatcher.getPayloadStore().remove(replacedReference);
     }
-    logReplacedEntry(call);
     return true;
 
   }
@@ -333,36 +337,31 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox {
    * poller covers recovery after a crash. It wakes at the moment the earliest entry it
    * still owes becomes due.
    */
-  private void triggerPollAfterCommit() {
+  private void triggerPollAfterCommit(
+      final OutboxTrail trail) {
 
     if (TransactionSynchronizationManager.isSynchronizationActive()) {
       TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
         @Override
         public void afterCommit() {
-          dispatcher.triggerPoll();
+          triggerPoll(trail);
         }
       });
     } else {
-      dispatcher.triggerPoll();
+      triggerPoll(trail);
     }
 
   }
 
   /**
-   * A younger call took the place of the entry which was waiting. It is at DEBUG for the
-   * same reason as a discard. It is what the caller asked for, and under a backlog it
-   * happens as often as reports are planned.
+   * Wakes the poller. Where nobody polls at the moment, the trail says that the entry waits.
    */
-  private static void logReplacedEntry(
-      final PhaseTwoCall call) {
+  private void triggerPoll(
+      final OutboxTrail trail) {
 
-    log.debug(
-        "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' replaced the "
-            + "entry which was waiting for its dispatch",
-        call.operation(),
-        call.bpmnProcessId(),
-        call.workflowModuleId(),
-        call.workflowAggregateId());
+    if (!dispatcher.triggerPoll()) {
+      trail.keptForTheFirstPoll();
+    }
 
   }
 
@@ -379,24 +378,6 @@ public class MongoPhaseTwoOutbox implements PhaseTwoOutbox {
         "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' asked to "
             + "replace an entry a dispatch had already taken - that one runs to its end and this "
             + "call becomes an entry of its own",
-        call.operation(),
-        call.bpmnProcessId(),
-        call.workflowModuleId(),
-        call.workflowAggregateId());
-
-  }
-
-  /**
-   * The technical half of a discarded schedule. There are two possible causes: a
-   * redelivered dispatch, or an operation which lost against one still waiting. The store
-   * cannot tell which. So the core reports it to the caller, and this line stays at DEBUG.
-   */
-  private static void logDiscardedSchedule(
-      final PhaseTwoCall call) {
-
-    log.debug(
-        "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' is still "
-            + "waiting for its dispatch - the schedule of an identical operation was discarded",
         call.operation(),
         call.bpmnProcessId(),
         call.workflowModuleId(),

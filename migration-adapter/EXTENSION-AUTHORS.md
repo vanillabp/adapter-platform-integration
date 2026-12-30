@@ -753,9 +753,9 @@ somebody else put there would answer a redelivery with work which never happened
 ### What the boot says about you
 
 Once a workflow module is deployed, the registry writes one line per extension, workflow module and
-BPMN process. The line names your methods and the keys which each of them serves. The catch-all is
-marked as the method which serves every element. A developer whose method is never called reads
-this line. A contract registered after the module was deployed writes its own line when it arrives.
+BPMN process, at DEBUG. The line names your methods and the keys which each of them serves. The catch-all is
+marked as the method which serves every element. A developer whose method is never called switches
+DEBUG on for `io.vanillabp.integration.adapter.migration.handler` and reads this line. A contract registered after the module was deployed writes its own line when it arrives.
 A BPMN process for which you have no method is not named at all
 (`ExtensionHandlerRegistryTest#theBootSaysWhatWasWired`, `ExtensionHandlerWiringReportTest` per
 platform).
@@ -771,6 +771,28 @@ yours once per occurrence, while the scan holds the method. If the check refuses
 boot ends. The message puts the annotation, the class, the method and your extension in front of
 what your check said. Without this you walk the classes of the application a second time, and that
 walk never sees the same methods.
+
+### What the log says about you
+
+VanillaBP writes nothing at INFO during normal work, and neither do you. What a person has to act on
+is a WARN or an ERROR. Everything else you want to say while the application works is DEBUG. A few
+lines at INFO while the application starts are fine.
+
+The steps of an action form a trail in the log, and you can write into it. `DebugTrail` and
+`LogContext` are in the integration SPI, package `io.vanillabp.integration.spi.observability`:
+
+- Bring an enum of your own which implements `TrailStep`, one constant per step you take. Write a line
+  with `DebugTrail.step(step, what, arguments)`. It goes to the logger `io.vanillabp.trail` and ends
+  with the logging context, so it names the workflow by itself.
+- Inside a call the core makes to you, for example the dispatch of your outbox operation, the context
+  is open already. Work which starts on a thread of your own opens one with `LogContext.open`.
+- Do not write that you planned an outbox operation. The store says it: `PLANNED_IN_OUTBOX`, or
+  `REPLACED_IN_OUTBOX` where your call took the place of a waiting one. A store which writes a new
+  entry for your call says both. It names your operation, and
+  never its arguments. After a failed dispatch, the store also says when the entry is due again or that
+  it is blocked.
+- Name ids and names only. A value of the workflow aggregate, a process variable, the text of a report
+  and the message of an exception may hold personal data.
 
 ## 6. What an extension must not do
 

@@ -31,6 +31,7 @@ import io.vanillabp.integration.spi.PhaseTwoCall;
 import io.vanillabp.integration.spi.PhaseTwoOutbox;
 import io.vanillabp.integration.spi.PhaseTwoPermanentFailure;
 import io.vanillabp.integration.spi.PhaseTwoRetryLater;
+import io.vanillabp.integration.spi.observability.OutboxTrail;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 
@@ -250,10 +251,12 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
   /**
    * Pulls the next poll forward to now. It is used right after a commit, where the entry
    * which was just written should go out at once.
+   *
+   * @return Whether anybody polls. If not, the entry waits for the first poll
    */
-  public void triggerPoll() {
+  public boolean triggerPoll() {
 
-    poller.somethingIsDueAt(Instant.now());
+    return poller.somethingIsDueAt(Instant.now());
 
   }
 
@@ -508,7 +511,7 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
    * node to pick it up dispatches it again once that lease runs out. That is the
    * at-least-once which the contract names. What differs is who has to do something. A
    * node which is being STOPPED is the ordinary case of
-   * {@code JdbcPhaseTwoOutboxDispatcher#reportTheEntryNoLaneTook}. It is said at INFO,
+   * {@code JdbcPhaseTwoOutboxDispatcher#reportTheEntryNoLaneTook}. It is said at DEBUG,
    * because a stack trace there sends an operator to look for a fault where there was only
    * a deployment. Everything else stays as sharp as it was.
    * <p>
@@ -524,7 +527,7 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
 
     if (AStoppingNode.isTheReasonFor(e)) {
       Thread.currentThread().interrupt();
-      log.info(
+      log.debug(
           "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' was "
               + "interrupted because this node is stopping - the outbox entry '{}' stays as it is and is "
               + "dispatched once its lease runs out",
@@ -568,6 +571,7 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       if (!writeAsTheHolder(entry, blockEntry(entry.getId(), LastFailure.of(e)))) {
         return;
       }
+      trailOf(entry).blocked(e, entry.getAttempts() + 1, properties.getBlockAfterAttempts());
       countBlockedEntry(entry.getOperation(), true);
       log.error(
           "Dispatching phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' "
@@ -595,6 +599,7 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       if (!writeAsTheHolder(entry, blockEntry(entry.getId(), LastFailure.of(e)))) {
         return;
       }
+      trailOf(entry).blocked(e, entry.getAttempts() + 1, properties.getBlockAfterAttempts());
       countBlockedEntry(entry.getOperation(), false);
       log.error(
           "Dispatching phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' "
@@ -614,9 +619,11 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
     // distance after the first failure. It is short, because most failures are
     // momentary
     final var retryIn = properties.attemptDelay(entry.getAttempts());
-    if (!writeAsTheHolder(entry, dueAgainAt(Instant.now().plus(retryIn), LastFailure.of(e)))) {
+    final var dueAt = Instant.now().plus(retryIn);
+    if (!writeAsTheHolder(entry, dueAgainAt(dueAt, LastFailure.of(e)))) {
       return;
     }
+    trailOf(entry).plannedAgain(dueAt, e, entry.getAttempts() + 1, properties.getBlockAfterAttempts(), null);
     log.warn(
         "Dispatching phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' "
             + "failed - the outbox entry '{}' is dispatched again in {} ({} of {} attempts used)",
@@ -647,9 +654,11 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       final Exception e) {
 
     final var retryIn = properties.delayForABusyBpms();
-    if (!writeAsTheHolder(entry, dueAgainWithoutCountingAt(Instant.now().plus(retryIn), LastFailure.of(e)))) {
+    final var dueAt = Instant.now().plus(retryIn);
+    if (!writeAsTheHolder(entry, dueAgainWithoutCountingAt(dueAt, LastFailure.of(e)))) {
       return;
     }
+    trailOf(entry).plannedAgain(dueAt, e, entry.getAttempts(), properties.getBlockAfterAttempts(), null);
     log.warn(
         "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' met a busy "
             + "BPMS - the outbox entry '{}' is dispatched again in {} and this uses none of its "
@@ -699,6 +708,7 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       if (!writeAsTheHolder(entry, blockEntry(entry.getId(), reason))) {
         return;
       }
+      trailOf(entry).blocked(e, entry.getAttempts() + 1, properties.getBlockAfterAttempts());
       countBlockedEntry(entry.getOperation(), false);
       if (deadline != null) {
         log.error(
@@ -733,10 +743,13 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
           e.getMessage());
       return;
     }
-    if (!writeAsTheHolder(entry, dueAgainWithoutCountingAt(now.plus(retryAfter), LastFailure.of(e)))) {
+    final var dueAt = now.plus(retryAfter);
+    if (!writeAsTheHolder(entry, dueAgainWithoutCountingAt(dueAt, LastFailure.of(e)))) {
       return;
     }
-    log.info(
+    final var waitsUntil = properties.waitEndsAt(entry.getCreatedAt(), deadline);
+    trailOf(entry).plannedAgain(dueAt, e, entry.getAttempts(), properties.getBlockAfterAttempts(), waitsUntil);
+    log.debug(
         "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' cannot "
             + "run yet - the outbox entry '{}' is dispatched again in {}, and it waits until {} at "
             + "most: {}",
@@ -746,8 +759,20 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
         entry.getAggregateId(),
         entry.getId(),
         retryAfter,
-        properties.waitEndsAt(entry.getCreatedAt(), deadline),
+        waitsUntil,
         e.getMessage());
+
+  }
+
+  /**
+   * The trail of an entry which is not inside a dispatch any more.
+   */
+  private static OutboxTrail trailOf(
+      final PhaseTwoOutboxEntry entry) {
+
+    return new OutboxTrail(
+        entry.getId(), entry.getOperation(), entry.getWorkflowModuleId(), entry.getBpmnProcessId(), entry
+            .getAggregateId(), entry.getAdapterId(), entry.getArgs());
 
   }
 

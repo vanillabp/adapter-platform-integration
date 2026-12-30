@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -134,6 +135,70 @@ public class AHandlerNamesAnElementItNeverRunsInTest {
   }
 
   @Test
+  @DisplayName("The warning says what the delivery of such a task does: it fails before the method runs")
+  public void theDeliveryOfSuchATaskFails() {
+
+    deployed.put("Top", List.of(task("pack", "Items")));
+
+    final var message = findingsOf(OneProcess.class).getFirst().message();
+
+    assertTrue(message.contains("the delivery of such a task fails before the method runs"), message);
+    assertTrue(!message.contains("null"), message);
+
+    // and that is what it does. The adapter tells the round of 'Items', and the method asks for
+    // the item of 'Orders'
+    final var refusal = org.junit.jupiter.api.Assertions
+        .assertThrows(IllegalStateException.class,
+            () -> deliverTheTaskOf("Top", OneProcess.class, OneProcess::new, "Items"));
+    assertTrue(refusal.getMessage().contains("No multi-instance context named 'Orders'"), refusal.getMessage());
+
+  }
+
+  /** Hands the task to the method the way the core does it, with the round of one element only. */
+  private static void deliverTheTaskOf(
+      final String process,
+      final Class<?> serviceClass,
+      final Supplier<Object> service,
+      final String elementOfTheRound) {
+
+    final var registry = new WorkflowTaskRegistry(new NoTransaction());
+    final var processService = Mockito.mock(MigrationProcessService.class);
+    Mockito
+        .when(processService.executeWorkflowTask(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
+        .thenAnswer(call -> {
+          call.<io.vanillabp.integration.adapter.migration.workflowtask.WorkflowTaskHandler>getArgument(0)
+              .invoke(new Aggregate(), call.getArgument(1));
+          return io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskOutcome.completed();
+        });
+    registry.registerWorkflowService(MODULE, process, serviceClass, service, type -> null, processService);
+    registry
+        .invokeWorkflowTask(
+            MODULE,
+            process,
+            new io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext() {
+
+              @Override
+              public String getTaskDefinition() {
+                return "pack";
+              }
+
+              @Override
+              public String getWorkflowAggregateId() {
+                return "4711";
+              }
+
+              @Override
+              public Map<String, io.vanillabp.integration.adapter.spi.workflowtask.MultiInstanceValue> getMultiInstances() {
+                return Map
+                    .of(elementOfTheRound,
+                        new io.vanillabp.integration.adapter.spi.workflowtask.MultiInstanceValue("item", 0, 1));
+              }
+
+            });
+
+  }
+
+  @Test
   @DisplayName("A task in no multi-instance element at all is described as such")
   public void aTaskInNoElement() {
 
@@ -224,16 +289,36 @@ public class AHandlerNamesAnElementItNeverRunsInTest {
   }
 
   @Test
-  @DisplayName("An element of the called process itself is reported, because it cannot be the caller's")
-  public void anElementOfTheCalledProcessItself() {
+  @DisplayName("An id the called process has itself may be the caller's as well, so nothing is reported and the caller's round arrives")
+  public void anElementIdOfBothProcesses() {
 
+    // the caller calls the process once per order, and its call activity is the element 'Orders'.
+    // No task runs in it, so no task of the caller shows it. The called process has an element of
+    // the same id around another task
     deployed.put("Top", List.of());
     deployed.put("Called", List.of(task("pack"), task("other", "Orders")));
 
-    final var findings = findingsOf(WithACalledProcess.class);
+    assertEquals(List.of(), findingsOf(WithACalledProcess.class));
 
-    assertEquals(1, findings.size(), findings.toString());
-    assertTrue(findings.getFirst().message().contains("process 'Called'"));
+    // outside of its own 'Orders', the task is told the round of its caller. So the method gets
+    // an item, and a warning would have been wrong
+    final var items = new LinkedList<Object>();
+    deliverTheTaskOf(
+        "Called",
+        WithACalledProcess.class,
+        () -> new WithACalledProcess() {
+
+          @Override
+          public void pack(
+              final Object order) {
+
+            items.add(order);
+
+          }
+
+        },
+        "Orders");
+    assertEquals(List.of("item"), items);
 
   }
 

@@ -25,7 +25,7 @@ import lombok.Getter;
  * ids, the workflow modules of the application, their BPMN processes and the task
  * definitions of those processes. Nothing which grows with the number of workflows is ever
  * a tag: no workflow-aggregate id, no job key, no delivery id. Those belong in a log line.
- * That is why they are in the MDC instead (see {@link DeliveryMdc}).
+ * That is why they are in the MDC instead (see {@link io.vanillabp.integration.spi.observability.LogContext}).
  * <p>
  * Decision 18 in the repository's DECISIONS.md says three things. Why a gauge which cannot
  * be read cheaply is held for a while. Why the place is a tag. And why a store which cannot

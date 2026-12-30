@@ -10,6 +10,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -104,6 +105,26 @@ public class DeploymentService {
    * process never asks it.
    */
   private final UnclaimedBpmnProcessHints unclaimedProcessHints;
+
+  /**
+   * Who wants to know whether the application is up.
+   */
+  private volatile java.util.function.Consumer<Boolean> whetherTheApplicationRuns = runs -> {
+  };
+
+  /**
+   * Names who is told whether the application is up. The platform integration connects the router
+   * of the process services here. The cleanup of the delivery log reads it there.
+   *
+   * @param listener Gets <code>true</code> once the workflow processing of every workflow module
+   *          started, and <code>false</code> before it is stopped
+   */
+  public void tellWhetherTheApplicationRuns(
+      final java.util.function.Consumer<Boolean> listener) {
+
+    this.whetherTheApplicationRuns = listener;
+
+  }
 
   /**
    * The pipeline without the checks which belong to a whole workflow module.
@@ -345,6 +366,41 @@ public class DeploymentService {
     warnAboutConfiguredWorkflowsUnknownToBpmnResources(workflowModuleIds, bpmnFilesByProcessId);
 
     workflowModuleIds.forEach(this::runModuleLevelChecks);
+
+    workflowModuleIds.forEach(workflowModuleId -> sayWhatWasDeployed(
+        workflowModuleId,
+        bpmnFilesByProcessId.getOrDefault(workflowModuleId, Map.of()).keySet()));
+
+  }
+
+  /**
+   * Says once per workflow module which BPMN processes went to which adapters. This is the
+   * summary of a start, and what a start has to say at INFO. Nothing at INFO follows during
+   * normal work. A module without a process has a warning of its own.
+   *
+   * @param workflowModuleId The workflow module
+   * @param bpmnProcessIds The executable processes found in its files
+   */
+  private void sayWhatWasDeployed(
+      final String workflowModuleId,
+      final Set<String> bpmnProcessIds) {
+
+    final var deployedTo = bpmsProcessingContexts.getOrDefault(workflowModuleId, List.of());
+    if (deployedTo.isEmpty()) {
+      return;
+    }
+    log.info(
+        "VanillaBP deployed workflow module '{}' to the adapter(s) {}: {}",
+        workflowModuleId,
+        deployedTo
+            .stream()
+            .map(deployment -> "'%s'".formatted(deployment.getDeploymentService().getAdapterId()))
+            .collect(java.util.stream.Collectors.joining(", ")),
+        bpmnProcessIds
+            .stream()
+            .sorted()
+            .map("'%s'"::formatted)
+            .collect(java.util.stream.Collectors.joining(", ")));
 
   }
 
@@ -1196,6 +1252,7 @@ public class DeploymentService {
 
     try {
       this.<BPMN, PC>startWorkflowProcessingOfEachModule(workflowModuleIds);
+      whetherTheApplicationRuns.accept(true);
     } catch (final RuntimeException e) {
       // the box is written unless it was written already. A check which had to throw where
       // it stands, or an adapter which cannot start, ends this start. What was found until
@@ -1312,6 +1369,9 @@ public class DeploymentService {
   @SuppressWarnings("unchecked")
   public <BPMN, PC> void stopWorkflowProcessing(
       final List<String> workflowModuleIds) {
+
+    // first of all. From now on something may be missing which belongs to the application
+    whetherTheApplicationRuns.accept(false);
 
     final var reversedWiringServices = new LinkedList<>(wiringServices);
     Collections.reverse(reversedWiringServices);

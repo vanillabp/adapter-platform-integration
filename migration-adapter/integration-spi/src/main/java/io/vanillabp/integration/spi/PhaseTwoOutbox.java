@@ -129,6 +129,12 @@ import org.slf4j.LoggerFactory;
  * configured (a stale entry after a configuration change). They give messages which name
  * that case and guide the developer.
  * <p>
+ * <strong>The trail:</strong> a store says in the DEBUG trail what it does with an entry: that a
+ * call was planned, replaced an older one or was discarded, and after a failed dispatch when the
+ * entry is due again or that it is blocked. Only the store knows these things. It writes them with
+ * {@link io.vanillabp.integration.spi.observability.OutboxTrail}, also for the operations of an
+ * extension. A store which writes nothing still works, but the trail has a gap there.
+ * <p>
  * Why an operation which moves the workflow forward is planned here, and not executed in the
  * transaction of the caller, and why an operation which nothing can deduplicate carries no
  * idempotency key, is decision 2 in the repository's DECISIONS.md.

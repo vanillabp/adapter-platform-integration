@@ -164,6 +164,39 @@ public interface TaskDeliveryLog {
   }
 
   /**
+   * Writes the end of a workflow into the row about its start, see
+   * {@link #recordWorkflowStart(TaskDelivery)}. The period for which that row is kept counts from
+   * this moment, and nobody has to ask the BPMS whether the workflow still runs. The end is kept
+   * in {@link TaskDelivery#taskClosedAt()}, which such a row does not use otherwise.
+   * <p>
+   * Only the row of THIS workflow gets the end. The aggregate may carry a second workflow by now,
+   * and its row must not look ended. Where the BPMS did not name the workflow, a row which was
+   * written after the end is the one of a later workflow. An end which is there already stays.
+   * <p>
+   * The default writes nothing. A store written before this method existed keeps its rows the way
+   * it did.
+   *
+   * @param workflowModuleId The workflow module of the workflow
+   * @param bpmnProcessId The BPMN process of the workflow
+   * @param workflowAggregateId The workflow aggregate's ID in serialized form
+   * @param workflowId The BPMS' own id of the workflow which ended, or <code>null</code> if the
+   *          BPMS did not name it
+   * @param endedAt When the workflow ended
+   * @return <code>true</code> if the end was written down, <code>false</code> if there is no row
+   *         of this workflow, or if it knew the end already
+   */
+  default boolean recordWorkflowEnd(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String workflowAggregateId,
+      final String workflowId,
+      final java.time.Instant endedAt) {
+
+    return false;
+
+  }
+
+  /**
    * Reports that the BPMS delivered a task again, and its record says the task is still
    * open. So this record is still in use and has to outlive the retention. The core calls
    * it inside the transaction of that redelivery, for every delivery answered with

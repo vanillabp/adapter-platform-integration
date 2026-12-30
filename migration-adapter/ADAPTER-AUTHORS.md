@@ -564,9 +564,12 @@ the end of a workflow exists at all, and attach your listener only where it does
 
 A call activity may call a process which has a workflow aggregate of its own. If your BPMS hands the
 caller's variables over, the caller's id arrives in the variable named after the id attribute. Answer
-`BpmsInitiatedStartContext#getCallingWorkflow` with the plain process id and the aggregate id of the
-calling instance, if you can say them without a search which may lag behind. The core then ignores
-that id and asks the application for the aggregate. If you cannot, keep the id out of the called
+`BpmsInitiatedStartContext#getCallingWorkflow` with the workflow module, the plain process id and the
+aggregate id of the calling instance, if you can say them without a search which may lag behind. The
+core then ignores that id and asks the application for the aggregate. Name the workflow module,
+because two modules may each have a process of the same id. Without it, the core looks the process up in
+the module of the called one. It may then take a caller of another module for a part of the same
+business case. If you cannot name the caller, keep the id out of the called
 process in the model you deploy. Otherwise two aggregates with the same number as their id can be
 mixed up. If your BPMS copies the variables of a called process back at its end, its id would replace
 the one of the caller. Only you can prevent that, in the deployed model. Do both only where
@@ -963,6 +966,67 @@ them while the application is still open, from its `MigrationAdapterProperties`.
 scope and the message of the same finding. A test which searches the output for both halves on their
 own passes when they come from two different findings, and many findings name your adapter id.
 
+### 3.10 Showing your steps in the log
+
+VanillaBP writes nothing at INFO during normal work. An application must get a clean log without
+setting `io.vanillabp` to WARN. So during normal work you write at DEBUG, or at WARN and ERROR where
+somebody has to act. A few lines at INFO while the application starts are fine: which BPMS you talk to,
+what you deployed. One line per task, per worker or per process is not a few.
+
+With DEBUG on, a reader follows one action step by step. The core writes its steps, and you write the
+ones between you and your BPMS. They are the enum `BpmsStep` in
+`io.vanillabp.integration.spi.observability`, and `DebugTrail.step` writes them:
+
+|                          When                           |         Step          |                                         What the line names                                          |
+|---------------------------------------------------------|-----------------------|------------------------------------------------------------------------------------------------------|
+| your BPMS hands you a task, a started or ended workflow | `RECEIVED_FROM_BPMS`  | the kind of work and what your BPMS calls it                                                         |
+| you know what you tell your BPMS about that work        | `HANDED_BACK_TO_BPMS` | complete, BPMN error with its code, or failure with the retries left and the time until the next one |
+| you are about to call your BPMS                         | `CALLING_BPMS`        | the command, and the names it carries: a message name, a signal name, a correlation id               |
+| your BPMS accepted the call                             | `BPMS_ANSWERED`       | the id it answered, if there is one                                                                  |
+| your BPMS refused the call or did not answer            | `BPMS_REFUSED`        | the kind of the failure, for example a status code or the class of the exception                     |
+
+If you do more than that on the way, bring an enum of your own which implements `TrailStep`.
+
+Every line ends with the values of the logging context (`LogContext`). So a line names its workflow
+without your help, once a context is open:
+
+- **In phase one and phase two** the core has opened it. When your BPMS tells you an id, add it:
+  `LogContext.add(LogContext.WORKFLOW_ID, processInstanceId)`. If you report the id with
+  `PhaseTwoRequest#reportStartedWorkflow` or `#reportFoundWorkflow`, the core adds it for you.
+- **On the way in** you open it, with the context object you build for the core anyway:
+
+  ```java
+  try (var logContext = DeliveryLogContext.ofTask(workflowModuleId, bpmnProcessId, context)) {
+    DebugTrail.step(BpmsStep.RECEIVED_FROM_BPMS, "job of type '{}'", jobType);
+    final var outcome = workflowTaskInvoker.invokeWorkflowTask(workflowModuleId, bpmnProcessId, context);
+    DebugTrail.step(BpmsStep.HANDED_BACK_TO_BPMS, "{}", outcome.kind());
+    client.complete(jobKey);
+    DebugTrail.step(BpmsStep.BPMS_ANSWERED, "the job is complete");
+  }
+  ```
+
+  `DeliveryLogContext.ofStart` and `ofEnd` do the same for a workflow which started or ended. A value
+  which you add to that context with `with` or `LogContext.add` stays in the lines which the core writes
+  about the same delivery. So the log can name the id of a workflow which ended, also where
+  `WorkflowEndedContext#getWorkflowId` has to answer `null`. If the
+  answer of your BPMS arrives on another thread, open a context there as well.
+
+Three rules for what a line says:
+
+- **Ids and names only.** Never the value of a process variable or of the workflow aggregate, and never
+  the message of an exception. They may be personal data. The item of a multi-instance element is such
+  a value too. The one exception is the correlation id of a message. Name it, also where your BPMS keeps
+  it in a variable. Without it, nobody can search for a message which did not arrive. The application
+  chooses that value, and it should never choose one which needs protection.
+- **The iteration comes from `getMultiInstances()`.** Tell what your BPMS gives. Where it gives no
+  total, answer `-1`, and the line says that it was not given. While somebody reads the trail, the
+  method is called more than once per delivery. So keep the answer in your context object where it
+  costs a query.
+- **Not twice.** A line which says the same as a step of the trail goes away.
+
+An adapter which does none of this still works. The core's steps are there, and the ones around your
+BPMS are missing. The [BPMS double](../bpms-double) writes them and is an example to copy.
+
 ## 4. The promises a probe makes
 
 The election walks the prioritized adapters and stops at the first `ACTIVE`. So it is exactly as
@@ -1156,7 +1220,8 @@ Every line here is a mistake which an adapter has made or nearly made.
 
 Phase two runs on the thread of the outbox dispatcher. There is no request scope, no security
 context, no MDC (mapped diagnostic context, the logging context) of the caller, and nothing which the
-application bound to the thread. Whatever phase two needs travels in the call's arguments. That is
+application bound to the thread. The core sets its own keys of the MDC there, for the operation it
+dispatches. Whatever phase two needs travels in the call's arguments. That is
 why the activation id is an argument, and not something you read from the thread.
 
 Your inbound threads are yours, and you decide how many there may be. Camunda 8 runs four platform
@@ -1674,6 +1739,8 @@ adapter writes every one of them down in a `GAPS.md`.
 8. Your gaps are written down honestly. A deployment fails where a missing capability would produce
    a workflow without an aggregate.
 9. Both platforms, with the example end-to-end flow running on each of them against your real BPMS.
+10. Nothing at INFO after the start. Every call of your BPMS and every delivery writes its steps into
+    the trail at DEBUG, with ids and names only (section 3.10).
 
 ## Where to look next
 

@@ -10,12 +10,14 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 import io.vanillabp.integration.adapter.migration.config.PhaseTwoOutboxProperties;
 import io.vanillabp.integration.adapter.migration.delivery.JdbcConnectionAccess;
 import io.vanillabp.integration.adapter.migration.jdbc.UtcTimestamps;
 import io.vanillabp.integration.spi.PhaseTwoCall;
 import io.vanillabp.integration.spi.PhaseTwoOutbox;
+import io.vanillabp.integration.spi.observability.OutboxTrail;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -197,9 +199,9 @@ public class JdbcPhaseTwoOutboxStore implements PhaseTwoOutbox {
   /**
    * What runs after the commit which wrote an entry: the dispatcher's poll, moved forward to
    * now. Crash recovery does not depend on it, because the poller finds the entry anyway. It
-   * makes the ordinary case immediate.
+   * makes the ordinary case immediate. It answers whether anybody polls at all.
    */
-  private final Runnable dispatchWhatIsDue;
+  private final BooleanSupplier dispatchWhatIsDue;
 
   private final String insertEntry;
 
@@ -225,14 +227,15 @@ public class JdbcPhaseTwoOutboxStore implements PhaseTwoOutbox {
    * @param tableName The table entries are written into
    * @param payloadStore Where the bytes of a call with a payload are written
    * @param dispatchWhatIsDue What to run after the commit, see
-   *          {@link #dispatchWhatIsDue}
+   *          {@link #dispatchWhatIsDue}. It answers whether anybody polls. If not, the trail
+   *          says that the entry waits
    */
   public JdbcPhaseTwoOutboxStore(
       final JdbcConnectionAccess connections,
       final PhaseTwoOutboxTransaction transaction,
       final String tableName,
       final JdbcPhaseTwoPayloadStore payloadStore,
-      final Runnable dispatchWhatIsDue) {
+      final BooleanSupplier dispatchWhatIsDue) {
 
     this.connections = connections;
     this.transaction = transaction;
@@ -405,11 +408,13 @@ public class JdbcPhaseTwoOutboxStore implements PhaseTwoOutbox {
           : pendingEntry(connection, idempotencyKey);
       if (waiting != null) {
         if (!call.replacesWhatIsStillWaiting()) {
-          logDiscardedSchedule(call);
+          OutboxTrail.of(call, null).discarded();
           return false;
         }
         if (replacePendingEntry(connection, waiting, call, now)) {
-          dispatchAfterCommit();
+          final var trail = OutboxTrail.of(call, waiting.id());
+          trail.replaced();
+          dispatchAfterCommit(trail);
           return true;
         }
         // a poller claimed the entry between the read and the update. The poller's dispatch
@@ -437,7 +442,7 @@ public class JdbcPhaseTwoOutboxStore implements PhaseTwoOutbox {
       // two nodes schedule the same operation at the same moment. The read above found
       // nothing on both, and the constraint decided
       if (isDuplicateKey(e)) {
-        logDiscardedSchedule(call);
+        OutboxTrail.of(call, null).discarded();
         return false;
       }
       throw new RuntimeException(
@@ -453,7 +458,9 @@ public class JdbcPhaseTwoOutboxStore implements PhaseTwoOutbox {
       payloadStore.write(call);
     }
 
-    dispatchAfterCommit();
+    final var trail = OutboxTrail.of(call, entryId);
+    trail.planned();
+    dispatchAfterCommit(trail);
 
     return true;
 
@@ -487,9 +494,14 @@ public class JdbcPhaseTwoOutboxStore implements PhaseTwoOutbox {
    * Dispatches the entry right after the transaction was committed. The dispatcher's poller
    * covers recovery after a crash.
    */
-  private void dispatchAfterCommit() {
+  private void dispatchAfterCommit(
+      final OutboxTrail trail) {
 
-    transaction.afterCommit(dispatchWhatIsDue);
+    transaction.afterCommit(() -> {
+      if (!dispatchWhatIsDue.getAsBoolean()) {
+        trail.keptForTheFirstPoll();
+      }
+    });
 
   }
 
@@ -559,7 +571,6 @@ public class JdbcPhaseTwoOutboxStore implements PhaseTwoOutbox {
     if (replacedReference != null) {
       payloadStore.remove(replacedReference);
     }
-    logReplacedEntry(call);
     return true;
 
   }
@@ -598,24 +609,6 @@ public class JdbcPhaseTwoOutboxStore implements PhaseTwoOutbox {
   }
 
   /**
-   * A younger call took the place of the entry which was waiting. This is logged at DEBUG,
-   * for the same reason as a discard. The caller asked for it, and under a backlog it
-   * happens as often as reports are planned.
-   */
-  private static void logReplacedEntry(
-      final PhaseTwoCall call) {
-
-    log.debug(
-        "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' replaced the "
-            + "entry which was waiting for its dispatch",
-        call.operation(),
-        call.bpmnProcessId(),
-        call.workflowModuleId(),
-        call.workflowAggregateId());
-
-  }
-
-  /**
    * A younger call could not take the place of the entry it meant to replace, because a
    * dispatch had claimed that entry. The call becomes an entry of its own, so the handler is
    * called twice. That is worth a line. An application which counts its reports finds the
@@ -628,24 +621,6 @@ public class JdbcPhaseTwoOutboxStore implements PhaseTwoOutbox {
         "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' asked to "
             + "replace an entry a dispatch had already taken - that one runs to its end and this "
             + "call becomes an entry of its own",
-        call.operation(),
-        call.bpmnProcessId(),
-        call.workflowModuleId(),
-        call.workflowAggregateId());
-
-  }
-
-  /**
-   * The technical half of a discarded schedule. The store cannot tell which of the two causes
-   * it was: a repeated dispatch, or an operation lost against one which still waits. So the
-   * core reports it to the caller, and this line stays at DEBUG.
-   */
-  private static void logDiscardedSchedule(
-      final PhaseTwoCall call) {
-
-    log.debug(
-        "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' is still "
-            + "waiting for its dispatch - the schedule of an identical operation was discarded",
         call.operation(),
         call.bpmnProcessId(),
         call.workflowModuleId(),

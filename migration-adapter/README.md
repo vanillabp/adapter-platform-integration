@@ -752,7 +752,7 @@ sequenceDiagram
   DS->>AD: processVersionCatalogOf(module, process)  [per id declared but not deployed, null = cannot say]
   DS->>WT: validateNoUnwiredWorkflowTaskMethods(module)
   DS->>WT: resolveProcessVersions(module)
-  DS->>WT: reportExtensionHandlerWiring(module)  [INFO naming the handler methods of every extension]
+  DS->>WT: reportExtensionHandlerWiring(module)  [DEBUG line naming the handler methods of every extension]
   Note over DS: failure → deployment-failure policy: fail | warn (non-first-priority only)
   P->>DS: application ready
   DS->>AD: startWorkflowProcessing(module, PC)  — every adapter of the union
@@ -2098,7 +2098,7 @@ which only wants the id reads it through `WorkflowElection#workflowIdOf`, which 
 ##### How long a start row is kept
 
 `vanillabp.delivery.workflow-start-retention` decides it, thirty days by default, counted from the
-start. It is a period of its own and not `vanillabp.delivery.retention`, because the two are about
+end of the workflow. It is a period of its own and not `vanillabp.delivery.retention`, because the two are about
 different things. A delivery row may go as soon as nobody can repeat that delivery. A start row is
 read as long as somebody may ask which workflow an aggregate belongs to, and that lasts longer than
 the workflow. Changes to an aggregate keep arriving after its workflow ended: from the
@@ -2110,10 +2110,59 @@ no longer known. A caller which wanted to report a changed aggregate then finds 
 report is dropped without a word. `0` keeps the rows for good. It is read only for the whole
 application, like the retention next to it, and for the same reason.
 
-The deletion counts by `LAST_SEEN_AT`, although in such a row that column holds the same moment as
-`RECORDED_AT`. Nothing ever moves it there: only a redelivery of an open task does that, and a
-start row answers no redelivery. Deleting by the column which the `_AGE` index covers keeps this an
-indexed delete and not a scan. So the period needs no index of its own.
+The period counts by `LAST_SEEN_AT`, the column which the `_AGE` index covers. `RECORDED_AT` stays the
+moment of the start. Extensions read it. `TASK_CLOSED_AT` holds the end of the workflow and is empty
+while nobody knows of one. In a delivery row the same column holds the completion of the task. So no
+column had to be added, and the rows of 2.0 take the same path as every other row.
+
+VanillaBP learns the end in one of these ways, and then it never asks the BPMS about that workflow:
+
+- An adapter reports it to `WorkflowEndedInvoker`. It does so wherever somebody wants the end: an
+  `@WorkflowEnded` method, `release-on-workflow-end`, or the release of the election hints. An embedded
+  BPMS ends the workflow in the transaction which runs, so the end is written in it. For a remote
+  BPMS it is written after the work of the application, in a transaction of its own. A failure there
+  must not end the transaction of the application (decision 131).
+- An extension which listens at the BPMS itself reports it through `WorkflowElection#reportWorkflowEnd`.
+
+A short workflow may end while its start is still being dispatched. Then there is no row yet.
+`MigrationProcessService` keeps the end until the dispatch of the start is over and writes it then.
+Another operation on the same aggregate may be dispatched meanwhile. It does not end that wait.
+
+Without a known end, `ExpiredWorkflowStarts` judges the row once its period passed. An open task in the
+log proves that the workflow runs. Otherwise the adapter of the row is asked with the id of the
+workflow. The answers:
+
+|                                                                Answer                                                                 |                   What happens to the row                    |
+|---------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------|
+| it runs                                                                                                                               | it stays, and the question comes again after another period  |
+| it ended                                                                                                                              | this moment counts as its end, and there is no more question |
+| the BPMS does not know it                                                                                                             | it is deleted                                                |
+| the BPMS does not respond                                                                                                             | it stays, and the question comes again after a day           |
+| nobody can ever answer: the adapter cannot find workflows, or the adapter or the BPMN process is not part of the application any more | it is deleted, as in 2.0: its period passed since the start  |
+
+The cleanup runs on every node, once an hour and only where something was recorded. While the
+application starts, only the part runs which asks no BPMS, because no adapter is ready then. The first
+run which may ask follows five minutes later. Before a node asks
+about a row it moves `LAST_SEEN_AT`, under the condition that nobody else did. So one node asks. No
+connection and no transaction is open while the BPMS is asked. After three failures in
+a row, an adapter is not asked any more in this run, and its other rows are put off for a day without a
+question. One failure ends nothing, because it may be about one workflow only. A row whose question
+failed is due an hour after the rows put off with it. So a row which always fails cannot come first
+every day and hold up the others. One run looks at a thousand rows of each kind at most, and every row it
+looked at is deleted or due later than before. So the next run goes on with other rows.
+Every write names the id of the workflow, because the aggregate may have started a second one meanwhile.
+
+The last line exists so that such rows do not pile up. Most of them come from an adapter which was
+dropped after a migration. But a missing adapter or process proves nothing while the application starts
+or stops. `DeploymentService` tells `PhaseTwoRouter` when the workflow processing started and before it
+is stopped, and `ExpiredWorkflowStarts` leaves the rows without an end alone at any other time.
+
+A `TaskDeliveryLog` of an application does not take part. It keeps its rows as it did, because
+`recordWorkflowEnd` has a default which writes nothing.
+
+`TheRowOfAStartedWorkflowIsKeptFromItsEndTest` holds all of it: in this module against the relational
+store, and with each platform for the relational and the MongoDB store. The decision is
+`DECISIONS.pending/the-row-of-a-started-workflow-is-kept-from-its-end.md`.
 
 ##### The aggregate as a second sieve
 
@@ -2121,6 +2170,12 @@ A period is a guess. The exact question is whether anybody can still ask about t
 application's own persistence answers it: `AggregatePersistenceAware#loadById` returns the
 aggregate or `null`. `vanillabp.delivery.keep-workflow-start-while-aggregate-exists` switches that
 question on. Then a row past its period is deleted only where the aggregate is gone.
+It comes on top of the period and the question to the BPMS. Where the BPMS does not know the workflow
+and the aggregate still exists, that moment counts as the end, so the BPMS is not asked again.
+A row the aggregate keeps is put off for a week, or for the period where that is shorter. Its end stays
+what it was. Without that, a thousand kept rows would be read by every run, and no younger row would
+ever be judged. A week is a middle way: each look costs a read of the application's database, and the row
+should not outlive its aggregate for long.
 
 - The path from a row to a persistence goes through
   `PhaseTwoRouter#processServiceOf(module, process)`. Both platforms register every process
@@ -2135,9 +2190,9 @@ question on. Then a row past its period is deleted only where the aggregate is g
   `UnsupportedOperationException`. If the cleanup read that as "the aggregate is gone", it would
   delete exactly the rows nobody can write again. This is said once per store, not once per run.
 - It is OFF by default, because it costs one read of the application's own database per expired
-  row. One run looks at a thousand rows at most, and the next hourly run goes on. What it kept is
-  kept, and what it deleted is gone.
-- What the store side costs: we measured on H2 in memory in October 2026, with every row expired.
+  row and week. One run looks at a thousand rows at most, and the next hourly run goes on with others.
+- What the store side costs: we measured on H2 in memory in October 2026, with every row expired. That
+  was before a kept row was put off, which costs one more update by primary key.
   The plain delete took 11 ms at 100 rows, 14 ms at 1000 and 67 ms at 10000. The pass with the
   sieve took 15 ms at 100, 22 ms at 1000 and 23 ms at 10000. The last one is the cap: it deleted
   1000 of the 10000 and left the rest to the next run. A pass which keeps everything is cheaper than
@@ -4254,18 +4309,20 @@ can change a held model any more, and a `null` item there may be what the applic
 ### An element a method names and never runs in
 
 A method may name a multi-instance element with `@MultiInstanceElement` which none of its tasks runs
-in. Its item never arrives, and the parameter is always `null`. `BpmnTaskSpec#multiInstanceElements`
-carries the whole chain of a task, for the deployed model and for the held versions.
+in. The BPMS never supplies that element. So `CoreParameterBinders` cannot bind the parameter, and the
+delivery of such a task fails before the method runs. A resolver bean is called without the element
+and decides itself. `BpmnTaskSpec#multiInstanceElements` carries the whole chain of a task, for the deployed model and for the held versions.
 `MultiInstanceElementsNeverReached` compares it with what the methods name, once the whole module was
 read, and warns (decision 153). It never ends the start.
 
 One task in one version which the method serves is enough to make the element reachable. The check
-stays silent where an adapter does not report the chain, where a held version the method serves
-cannot be read, and where the element may belong to a calling process. The core does not see call
-activities. So it assumes a caller for a called process, and for a process at the top which has a
-second process at the top on the same aggregate next to it. In such a process it only reports an
-element which that process has itself. A process at the top which its own called process calls again
-is not covered by this rule. `AHandlerNamesAnElementItNeverRunsInTest` holds every case.
+stays silent where an adapter does not report the chain, and where a held version the method serves
+cannot be read. It is also silent for every process which another one may call. A task of a called
+process is told the rounds of its caller as well, and the core does not see call activities. An
+element of that id in the called process proves nothing, because both processes may use the same id.
+The core assumes a caller for a called process, and for a process at the top which has a second process
+at the top on the same aggregate next to it. A process at the top which its own called process calls
+again is not covered by this rule. `AHandlerNamesAnElementItNeverRunsInTest` holds every case.
 
 ### A BPMN process nothing was deployed under
 
@@ -4636,10 +4693,14 @@ repeated per BPMS.
   answers "does this happen often?", which is the question people ask the second time such an
   incident shows up. `MigrationProcessServiceTest` holds the wording of the refusal, its facts and
   the counting.
-- `DeliveryMdc` is a `try`-with-resources which remembers the previous values of its six keys and
-  puts them back. So a thread which the application uses for other work is handed back unchanged.
-  It is used around the task delivery and around the phase-two dispatch in `PhaseTwoRouter`. That is
-  where a broken BPMS connection does its logging.
+- `LogContext` of the integration SPI is a `try`-with-resources which remembers the previous values
+  of its keys and puts them back. So a thread which the application uses for other work is handed
+  back unchanged. It is opened around everything which reaches the core from outside: every delivery
+  in `WorkflowTaskRegistry`, every call of the `ProcessService` in `MigrationProcessService#execute`,
+  and every phase-two dispatch in `PhaseTwoRouter`. What the core learns on the way (the generated id
+  of an aggregate, the elected adapter, the BPMS's own id of the workflow) is added when it is known.
+  The keys and the DEBUG lines are described in
+  [the trail of an action](#the-trail-of-an-action).
 - Health is `AdapterDeploymentService#checkHealth()`, which defaults to `null`. Absent is honest.
   `UP` would be a claim nobody checked. And an adapter written before this existed keeps working.
   `AdapterHealthReport` collects the answers. It turns a thrown exception into `DOWN`, because a
@@ -4679,9 +4740,84 @@ repeated per BPMS.
 
 `MicrometerVanillaBpMetricsTest` holds the counting, the tags, the two outbox meters above and the
 records dropped while no registry is bound. `AdapterHealthReportTest` holds the health verdicts,
-including `unconfiguredAdapterDoesNotDragTheApplicationDown`. `DeliveryMdcTest` holds that the keys
+including `unconfiguredAdapterDoesNotDragTheApplicationDown`. `LogContextTest` holds that the keys
 are put back afterwards. `ObservabilityTest` and `OutboxMetricsTest` run all of it through a booted
 application per platform.
+
+### The trail of an action
+
+VanillaBP writes nothing at INFO during normal work. With DEBUG on, a reader follows one action from
+user code to the BPMS, or from the BPMS to user code and back. The rule for contributors is in
+[`CONTRIBUTING.md`](../CONTRIBUTING.md#nothing-at-info-during-normal-work), and the decision is
+`DECISIONS.pending/vanillabp-says-nothing-at-info-during-normal-work.md`.
+
+`DebugTrail` in the integration SPI writes the lines, all of them to the logger `io.vanillabp.trail`.
+Each line starts with the name of its step and ends with the values of `LogContext`. So it names its
+workflow also where the log pattern does not print the MDC (mapped diagnostic context). The core's
+steps are the enum `CoreStep`. The steps between an adapter and its BPMS are `BpmsStep` of the
+integration SPI, and only the adapter can write them. What becomes of an outbox entry is `OutboxStep` of
+the integration SPI, and only the store can write it. All are listed here in the order of a run:
+
+| From user code to the BPMS |           Written by           |   From the BPMS to user code and back    | Written by |
+|----------------------------|--------------------------------|------------------------------------------|------------|
+| `CALLED_BY_APPLICATION`    | core                           | `RECEIVED_FROM_BPMS`                     | adapter    |
+| `AGGREGATE_SAVED`          | core                           | `DELIVERED_BY_ADAPTER`                   | core       |
+| `BPMS_ELECTED`             | core                           | `AGGREGATE_LOADED`                       | core       |
+| `CHECKED_BY_ADAPTER`       | core                           | `CALLING_USER_CODE`                      | core       |
+| `PLANNED_IN_OUTBOX`        | store, still before the commit | `USER_CODE_RETURNED` / `USER_CODE_THREW` | core       |
+| `DISPATCHED_FROM_OUTBOX`   | core, after the commit         | `AGGREGATE_SAVED`                        | core       |
+| `BPMS_ELECTED`             | core, not for a start          | `ADAPTER_ANSWERED`                       | core       |
+| `HANDED_TO_ADAPTER`        | core                           | `HANDED_BACK_TO_BPMS`                    | adapter    |
+| `CALLING_BPMS`             | adapter                        | `BPMS_ANSWERED` / `BPMS_REFUSED`         | adapter    |
+| `BPMS_ANSWERED`            | adapter                        |                                          |            |
+| `ADAPTER_RETURNED`         | core                           |                                          |            |
+
+Other endings have a step of their own: `CALL_FAILED`, `BPMS_REFUSED`, `DISPATCH_FAILED` and
+`DISPATCH_SKIPPED` on the way out, `DELIVERY_SKIPPED`, `ANSWERED_FROM_RECORD` and `DELIVERY_FAILED` on
+the way in.
+
+An outbox entry does not always take the straight way. The store writes these steps:
+
+|           Step            |                                                                                                                     What happened                                                                                                                      |
+|---------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `PLANNED_IN_OUTBOX`       | The operation has an entry of its own, whoever planned it: the core or an extension.                                                                                                                                                                   |
+| `REPLACED_IN_OUTBOX`      | A younger call of an extension took the place of an older one which was still waiting. It stands instead of `PLANNED_IN_OUTBOX`. A store which writes a new entry for the younger call says `PLANNED_IN_OUTBOX` as well, with the id of the new entry. |
+| `DISCARDED_BY_OUTBOX`     | The operation has no entry, because the same one still waits.                                                                                                                                                                                          |
+| `KEPT_FOR_THE_FIRST_POLL` | The entry is committed, but nothing is dispatched at the moment, because the application starts or stops.                                                                                                                                              |
+| `PLANNED_AGAIN_IN_OUTBOX` | An attempt failed. The line names when the entry is due again, the class of the failure and the attempts used.                                                                                                                                         |
+| `BLOCKED_IN_OUTBOX`       | An attempt failed, and it was the last one.                                                                                                                                                                                                            |
+
+All of them but `DISCARDED_BY_OUTBOX` name the id of the entry. So a reader follows it over all
+attempts, and finds it in the store. `OutboxTrail` writes the lines and opens the logging context they
+need, because a store works outside the call and outside the dispatch. The JDBC store and both MongoDB
+stores use it. A store of your own has to use it as well, or the trail has a gap at the outbox: the core
+does not write `PLANNED_IN_OUTBOX` for it.
+
+`BPMS_ELECTED` says where the answer comes from, `WorkflowLocator.Source`: the delivery record of the task,
+the row of the start, the cache, or the adapters asked in turn. A row of the start and a cache entry are
+hints, so the adapter they name is asked and has to confirm them. Where it does not, the line says which hint
+failed, and that the other adapters were asked.
+
+A line names ids and names only. A value of the aggregate or of a process variable may be personal
+data. The correlation id of a message is the one exception: nobody can search for a lost message
+without it, and the application chooses it. That is why the item of a multi-instance element is
+described by its type, and a failure by the class of its exception. The iteration is in the context
+wherever the deployed model says that the task iterates, or where the process is called by another
+one. Everywhere else the adapter is asked only while somebody reads the trail, because an embedded
+engine may have to query its database for the answer. Where the model names an element and the BPMS
+tells nothing about it, the line says that too.
+
+There is no key for the business key, because it is the id of the aggregate and nothing else (decision
+69 in the repository's DECISIONS.md). A synchronous engine may deliver the next task of a workflow
+inside the dispatch which completed the last one. So a delivery opens a context which inherits
+nothing from the work around it. But the adapter and the core each open one for the same delivery, and
+there the core keeps what only the adapter knew (`LogContext#openForDelivery`). Only a call of the `ProcessService` keeps what is known about the task it is made from, and
+only where it is about the same workflow.
+
+`TheTrailToTheBpmsTest` and `TheTrailOfADeliveryTest` hold the order of the steps and their values, and
+that nothing louder than DEBUG is written, once per platform. `TheTrailOfTheOutboxTest` and
+`TheTrailOfTheMongoOutboxTest` hold the steps of the stores, on both platforms, and `OutboxTrailTest`
+holds their words. `LogContextTest` and `TheIterationInTheLogContextTest` hold the context.
 
 ### Reading a metric must not cost anything
 

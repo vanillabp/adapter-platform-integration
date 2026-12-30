@@ -16,8 +16,8 @@ import lombok.extern.slf4j.Slf4j;
  * shares this class, because a store differs in HOW it deletes, not in WHEN.
  * <p>
  * The cleanup runs on a private daemon thread. So neither the {@code TaskScheduler} of
- * Spring nor the <code>quarkus-scheduler</code> extension is needed. It runs once at startup
- * and then every {@value #INTERVAL_HOURS} hours. Records are kept for days, so looking more
+ * Spring nor the <code>quarkus-scheduler</code> extension is needed. It runs once at startup,
+ * a few minutes later, and then every {@value #INTERVAL_HOURS} hours. Records are kept for days, so looking more
  * often gains nothing. Deleting can be repeated safely, so the instances of a cluster may
  * run it at the same time.
  * <p>
@@ -36,6 +36,12 @@ public class TaskDeliveryRetentionCleanup {
    */
   public static final int INTERVAL_HOURS = 1;
 
+  /**
+   * When the first run which may ask a BPMS happens after the start. By then the adapters of the
+   * application are up. It is not an hour, because some applications do not live that long.
+   */
+  private static final Duration FIRST_FULL_RUN_AFTER = Duration.ofMinutes(5);
+
   private final String name;
 
   private final Duration retention;
@@ -43,6 +49,8 @@ public class TaskDeliveryRetentionCleanup {
   private final Duration workflowStartRetention;
 
   private final Runnable cleanup;
+
+  private final Runnable cleanupAtTheStart;
 
   /**
    * Whether anything was written to this store since the last run. A run without that would
@@ -64,18 +72,22 @@ public class TaskDeliveryRetentionCleanup {
    * @param workflowStartRetention How long the row about a started workflow is kept. This is
    *          a period of its own, and it is logged at startup for the same reason as the
    *          first one
-   * @param cleanup Deletes the expired rows of one store, both kinds
+   * @param cleanup Deletes the expired rows of one store, both kinds. It may ask a BPMS
+   * @param cleanupAtTheStart The part of it which asks no BPMS. It runs once while the
+   *          application starts, when no adapter can answer yet
    */
   public TaskDeliveryRetentionCleanup(
       final String name,
       final Duration retention,
       final Duration workflowStartRetention,
-      final Runnable cleanup) {
+      final Runnable cleanup,
+      final Runnable cleanupAtTheStart) {
 
     this.name = name;
     this.retention = retention;
     this.workflowStartRetention = workflowStartRetention;
     this.cleanup = cleanup;
+    this.cleanupAtTheStart = cleanupAtTheStart;
 
   }
 
@@ -106,9 +118,10 @@ public class TaskDeliveryRetentionCleanup {
       thread.setDaemon(true);
       return thread;
     });
+    executor.execute(() -> run(cleanupAtTheStart));
     executor.scheduleWithFixedDelay(
         this::cleanUpWhereSomethingWasRecorded,
-        0,
+        FIRST_FULL_RUN_AFTER.toMillis(),
         Duration.ofHours(INTERVAL_HOURS).toMillis(),
         TimeUnit.MILLISECONDS);
 
@@ -146,8 +159,15 @@ public class TaskDeliveryRetentionCleanup {
     if (!recordedSinceTheLastRun.getAndSet(false)) {
       return;
     }
+    run(cleanup);
+
+  }
+
+  private void run(
+      final Runnable work) {
+
     try {
-      cleanup.run();
+      work.run();
     } catch (final RuntimeException e) {
       // a failing cleanup costs disk space, nothing else. It must not kill the scheduled
       // task, because scheduleWithFixedDelay stops on an escaping exception. What it did not

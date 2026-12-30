@@ -14,9 +14,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
+import org.slf4j.MDC;
+
 import io.vanillabp.integration.adapter.migration.config.DeliveryProperties;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
-import io.vanillabp.integration.adapter.migration.observability.DeliveryMdc;
+import io.vanillabp.integration.adapter.migration.observability.CoreStep;
 import io.vanillabp.integration.adapter.migration.observability.VanillaBpMetrics;
 import io.vanillabp.integration.adapter.migration.transaction.AggregateWrite;
 import io.vanillabp.integration.adapter.migration.transaction.TransactionForm;
@@ -50,6 +52,8 @@ import io.vanillabp.integration.spi.TaskDelivery;
 import io.vanillabp.integration.spi.TaskDeliveryLog;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.spi.WorkflowAdapterCache;
+import io.vanillabp.integration.spi.observability.DebugTrail;
+import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.spi.process.ProcessDefinition;
 import io.vanillabp.spi.process.TaskNotFoundException;
 import io.vanillabp.spi.process.WorkflowHistory;
@@ -523,7 +527,7 @@ public class MigrationProcessService<A> {
       // its end anyway
       return;
     }
-    log.info(
+    log.debug(
         "Workflow aggregate '{}' (BPMN process '{}' of workflow module '{}') is processed in the "
             + "transaction of: {}",
         workflowAggregateClass.getName(),
@@ -766,24 +770,26 @@ public class MigrationProcessService<A> {
       final TransactionRunner platformTransactionRunner,
       final List<String> rollbackRuleRemedies) {
 
-    // here, because this is the one place which every BPMS passes through: everything the
-    // application logs while its handler runs names the workflow it runs for, the delivery
-    // is counted and measured, and the running activation can be read
+    // here, because this is the one place which every BPMS passes through: the delivery is
+    // counted and measured, and the running activation can be read
     final var startedAt = System.nanoTime();
     WorkflowTaskOutcome outcome = null;
-    try (var ignored = DeliveryMdc
-        .ofTaskDelivery(
-            context.getAdapterId(),
-            workflowModuleId,
-            bpmnProcessId,
-            context.getWorkflowAggregateId(),
-            context.getTaskDefinition(),
-            context.getDeliveryId());
-         // what the application plans from inside this handler is planned by THIS
-         // activation. That tells multi-instance siblings apart
-         var activation = RunningActivation
-             .of(context.getActivationId())) {
+    // what the application plans from inside this handler is planned by THIS activation. That
+    // tells multi-instance siblings apart
+    try (var activation = RunningActivation
+        .of(context.getActivationId())) {
       outcome = deliverWorkflowTask(handler, context, platformTransactionRunner, rollbackRuleRemedies);
+      DebugTrail
+          .step(
+              CoreStep.ADAPTER_ANSWERED,
+              "{}{}{}",
+              outcome.kind(),
+              outcome.kind() == WorkflowTaskOutcome.Kind.BPMN_ERROR
+                  ? " with the error code '%s'".formatted(outcome.errorCode())
+                  : "",
+              context.runInCurrentTransaction()
+                  ? ", and the transaction of the BPMS is still open"
+                  : ", and the transaction of the delivery is over");
       return outcome;
     } finally {
       metrics
@@ -912,10 +918,12 @@ public class MigrationProcessService<A> {
     // subscribe (for example CANCELED to a method without a @TaskEvent parameter) is skipped
     // entirely: no transaction, no access to the aggregate, no side effects
     if (!handler.acceptsEvent(context.getTaskEvent())) {
-      log.debug(
-          "Skipping delivery of task event '{}' to '{}': the method does not subscribe to it",
-          context.getTaskEvent(),
-          handler.describe());
+      DebugTrail
+          .step(
+              CoreStep.DELIVERY_SKIPPED,
+              "the method '{}' does not subscribe to the task event '{}'",
+              handler.describe(),
+              context.getTaskEvent());
       return outcomeOf(handler, context);
     }
 
@@ -966,9 +974,11 @@ public class MigrationProcessService<A> {
             context.getAdapterId(), workflowModuleId, bpmnProcessId, context.getTaskDefinition(), workflowAggregateClass
                 .getName(), context.getWorkflowAggregateId(), context.getWorkflowId(), startRecord);
       }
+      DebugTrail.step(CoreStep.AGGREGATE_LOADED, "'{}'", workflowAggregateClass.getName());
       try {
         handler.invoke(workflowAggregate, context);
         aggregatePersistenceSupport.save(workflowAggregate);
+        DebugTrail.step(CoreStep.AGGREGATE_SAVED, "'{}'", workflowAggregateClass.getName());
         final var outcome = outcomeOf(handler, context);
         recordTheDelivery(deliveryLog, deliveryKey, context, outcome);
         failIfRollbackOnly(handler, context, runner, rollbackRuleRemedies);
@@ -979,6 +989,7 @@ public class MigrationProcessService<A> {
         // applications used @Transactional(noRollbackFor = TaskException.class) for exactly
         // this
         aggregatePersistenceSupport.save(workflowAggregate);
+        DebugTrail.step(CoreStep.AGGREGATE_SAVED, "'{}'", workflowAggregateClass.getName());
         final var outcome = WorkflowTaskOutcome
             .bpmnError(taskException.getErrorCode(), taskException.getErrorName());
         recordTheDelivery(deliveryLog, deliveryKey, context, outcome);
@@ -1431,7 +1442,7 @@ public class MigrationProcessService<A> {
       final String subject,
       final String operationDescription) {
 
-    log.info(
+    log.debug(
         "Adapter '{}' should hold the {} but does not report it yet - {} is planned and dispatched "
             + "once its BPMS caught up",
         hintedAdapterId,
@@ -1556,13 +1567,107 @@ public class MigrationProcessService<A> {
       final A workflowAggregate,
       final Map<String, String> args) {
 
-    return switch (operation.election()) {
-      case STARTS_THE_WORKFLOW -> startWorkflow(operation, workflowAggregate, args);
-      case HOLDS_THE_TASK, HOLDS_THE_USER_TASK, HOLDS_THE_WORKFLOW -> addressWorkflow(
-          operation, workflowAggregate, args);
-      case EVERY_DEPLOYED_BPMS -> broadcast(operation, args);
-      case OWN_DISPATCH -> throw notAProcessServiceOperation(operation);
-    };
+    final var calledFrom = whereTheApplicationCallsFrom();
+    try (var ignored = logContextOf(operation, idOfTheAggregateIfItHasOne(workflowAggregate))
+        .with(LogContext.TASK_ID, args.get(PhaseTwoCall.ARG_TASK_ID))) {
+      DebugTrail.step(CoreStep.CALLED_BY_APPLICATION, "{}{}", operation.describe(args), calledFrom);
+      // a catch of the outer try would run after the context is closed, and its line would name
+      // no workflow
+      try {
+        return switch (operation.election()) {
+          case STARTS_THE_WORKFLOW -> startWorkflow(operation, workflowAggregate, args);
+          case HOLDS_THE_TASK, HOLDS_THE_USER_TASK, HOLDS_THE_WORKFLOW -> addressWorkflow(
+              operation, workflowAggregate, args);
+          case EVERY_DEPLOYED_BPMS -> broadcast(operation, args);
+          case OWN_DISPATCH -> throw notAProcessServiceOperation(operation);
+        };
+      } catch (final RuntimeException e) {
+        DebugTrail.step(CoreStep.CALL_FAILED, "{}", e.getClass().getName());
+        throw e;
+      }
+    }
+
+  }
+
+  /**
+   * Opens the logging context of a call. A call made inside a task of the same workflow keeps
+   * what is known about that task. A start does not. It creates another workflow, and the BPMS's
+   * id of the running one would be wrong for it.
+   */
+  private LogContext logContextOf(
+      final PhaseOperation operation,
+      final String workflowAggregateId) {
+
+    return operation.election() == Election.STARTS_THE_WORKFLOW
+        ? LogContext.open(operation.name(), workflowModuleId, bpmnProcessId, workflowAggregateId)
+        : LogContext.openInside(operation.name(), workflowModuleId, bpmnProcessId, workflowAggregateId);
+
+  }
+
+  /**
+   * Names the delivery inside which the application calls the <code>ProcessService</code>. It is
+   * for the first line of the call. The lines after it name the workflow the call is about, and
+   * that may be another one than the workflow whose task is running.
+   *
+   * @return The phrase to add, empty where no delivery is running
+   */
+  private static String whereTheApplicationCallsFrom() {
+
+    final var action = MDC.get(LogContext.ACTION);
+    if (action == null) {
+      return "";
+    }
+    final var iteration = MDC.get(LogContext.MULTI_INSTANCE);
+    return ", called inside %s of the workflow aggregate '%s'%s%s"
+        .formatted(
+            action,
+            MDC.get(LogContext.WORKFLOW_AGGREGATE_ID),
+            MDC.get(LogContext.TASK_DEFINITION) == null
+                ? ""
+                : ", task '%s'".formatted(MDC.get(LogContext.TASK_DEFINITION)),
+            iteration == null
+                ? ""
+                : ", iteration %s".formatted(iteration));
+
+  }
+
+  /**
+   * The id of a workflow aggregate for the logging context, before the aggregate is saved. An
+   * aggregate whose id is given by its persistence has none yet. A persistence which cannot read
+   * the id of an unsaved aggregate must not end the call for the sake of a log line. The save
+   * which follows says what is wrong.
+   */
+  private String idOfTheAggregateIfItHasOne(
+      final A workflowAggregate) {
+
+    if (workflowAggregate == null) {
+      return null;
+    }
+    try {
+      final var aggregateId = aggregatePersistenceSupport.getAggregateId(workflowAggregate);
+      return aggregateId == null
+          ? null
+          : aggregateId.toString();
+    } catch (final RuntimeException e) {
+      return null;
+    }
+
+  }
+
+  /**
+   * Notes in the trail that the aggregate was saved, and puts its id into the logging context. A
+   * generated id is known from this moment on.
+   */
+  private void aggregateSaved(
+      final Object workflowAggregateId) {
+
+    LogContext
+        .add(
+            LogContext.WORKFLOW_AGGREGATE_ID,
+            workflowAggregateId == null
+                ? null
+                : workflowAggregateId.toString());
+    DebugTrail.step(CoreStep.AGGREGATE_SAVED, "'{}'", workflowAggregateClass.getName());
 
   }
 
@@ -1878,12 +1983,16 @@ public class MigrationProcessService<A> {
               assigned on save."""
               .formatted(workflowAggregateClass.getName(), operation.describe(args)));
     }
+    aggregateSaved(aggregateId);
 
     final var adapter = adapterProcessServices
         .getFirst();
+    LogContext.add(LogContext.ADAPTER, adapter.getAdapterId());
+    DebugTrail.step(CoreStep.BPMS_ELECTED, "the first of the prioritized adapters starts a workflow");
 
     handlerOf(adapter, operation, args)
         .phaseOne(phaseOneRequest(attachedAggregate, args));
+    DebugTrail.step(CoreStep.CHECKED_BY_ADAPTER, "{}", operation.describe(args));
 
     schedulePhaseTwo(operation, aggregateId, adapter.getAdapterId(), adapter.getAdapterId(), args);
 
@@ -1894,6 +2003,148 @@ public class MigrationProcessService<A> {
     rememberWorkflowAdapter(aggregateId, adapter.getAdapterId());
 
     return attachedAggregate;
+
+  }
+
+  /**
+   * The workflow aggregates whose start is dispatched at the moment, each with the end of the
+   * workflow if it was reported before the dispatch is over. An engine in the same process may
+   * run a short workflow to its end while the adapter starts it. A remote one may report the end
+   * before the transaction of the dispatch committed. In both cases there is no row yet which
+   * could take the end.
+   */
+  private final Map<String, java.util.concurrent.atomic.AtomicReference<ReportedEnd>> startsBeingDispatched = new ConcurrentHashMap<>();
+
+  private record ReportedEnd(
+                             String workflowId) {
+  }
+
+  /**
+   * Says that the dispatch of a start is over. Where the workflow has ended meanwhile, the end is
+   * written into the row which the dispatch wrote. The router calls it after the dispatch of an
+   * operation which starts a workflow, and after no other, outside of the transaction it opened.
+   *
+   * @param workflowAggregateId The workflow aggregate of the dispatched call
+   * @param succeeded Whether the dispatch wrote what it had to write
+   */
+  void theStartIsDispatched(
+      final String workflowAggregateId,
+      final boolean succeeded) {
+
+    final var reported = startsBeingDispatched.remove(workflowAggregateId);
+    final var end = reported == null
+        ? null
+        : reported.get();
+    if (succeeded && (end != null)) {
+      // the row is younger than the end. So this moment is taken, or an end without the id of
+      // its workflow would look like the one of an earlier workflow
+      writeDownTheWorkflowEnd(workflowAggregateId, end.workflowId(), Instant.now());
+    }
+
+  }
+
+  /**
+   * Writes the end of a workflow into the row about its start, inside the transaction which runs
+   * on this thread.
+   *
+   * @param workflowAggregateId The workflow aggregate of the workflow
+   * @param workflowId The BPMS' own id of the workflow, <code>null</code> where it is not known
+   * @param endedAt When the workflow ended
+   */
+  private void recordWorkflowEnd(
+      final Object workflowAggregateId,
+      final String workflowId,
+      final Instant endedAt) {
+
+    if (workflowAggregateId == null) {
+      return;
+    }
+    final var startBeingDispatched = startsBeingDispatched.get(workflowAggregateId.toString());
+    if (startBeingDispatched != null) {
+      // before the row is looked for. So either the row is there, or the dispatch finds this
+      startBeingDispatched.set(new ReportedEnd(workflowId));
+    }
+    deliveryRecords
+        .recordWorkflowEnd(
+            workflowAggregateId,
+            workflowId,
+            endedAt == null
+                ? Instant.now()
+                : endedAt);
+
+  }
+
+  /**
+   * Writes down that a workflow ended. It takes the transaction which runs, or one of its own. An
+   * embedded BPMS ends a workflow in a transaction. If that rolls back, the workflow has not
+   * ended, and the end is not written either.
+   * <p>
+   * A failure does not reach the caller, unless it ended the caller's transaction. The row is only
+   * a hint, and without the end in it the BPMS is asked one day.
+   *
+   * @param workflowAggregateId The workflow aggregate of the workflow
+   * @param workflowId The BPMS' own id of the workflow, <code>null</code> where it is not known
+   * @param endedAt When the workflow ended
+   */
+  public void writeDownTheWorkflowEnd(
+      final Object workflowAggregateId,
+      final String workflowId,
+      final Instant endedAt) {
+
+    final Supplier<Void> work = () -> {
+      recordWorkflowEnd(workflowAggregateId, workflowId, endedAt);
+      return null;
+    };
+    final var runner = getTransactionRunner(null);
+    final var joins = (runner != null) && runner.isTransactionActive();
+    try {
+      if (runner == null) {
+        work.get();
+      } else if (joins) {
+        runner.inCurrent(work);
+      } else {
+        runner.requireNew(work);
+      }
+    } catch (final RuntimeException e) {
+      if (joins && io.vanillabp.integration.adapter.migration.transaction.TransactionLoss.endedTheTransaction(e)) {
+        throw e;
+      }
+      log.debug(
+          "The end of the workflow of aggregate '{}' (BPMN process '{}' of workflow module '{}') could not be "
+              + "written down - its BPMS is asked whether it ended once the row about its start gets old",
+          workflowAggregateId,
+          bpmnProcessId,
+          workflowModuleId,
+          e);
+    }
+
+  }
+
+  /**
+   * Asks the adapter which a start row names whether that workflow still runs. The cleanup of the
+   * start rows calls it, on a thread and without a transaction.
+   *
+   * @param workflowStart The row
+   * @return What the BPMS knows about the workflow, or <code>null</code> where this application
+   *         has no such adapter any more, or where the adapter cannot find workflows at all
+   */
+  public WorkflowAwareness awarenessOfRecordedWorkflow(
+      final TaskDelivery workflowStart) {
+
+    final var adapter = Stream
+        .concat(adapterProcessServices.stream(), deploymentAdapterProcessServices.stream())
+        .filter(candidate -> candidate.getAdapterId().equals(workflowStart.adapterId()))
+        .findFirst()
+        .orElse(null);
+    if ((adapter == null) || !adapter.canLocateWorkflows()) {
+      return null;
+    }
+    return adapter
+        .awarenessOfWorkflow(
+            workflowScope(),
+            aggregatePersistenceSupport,
+            convertAggregateId(workflowStart.workflowAggregateId()),
+            workflowStart.workflowId());
 
   }
 
@@ -1939,8 +2190,11 @@ public class MigrationProcessService<A> {
 
     if (previouslyAttempted && skipRedispatchedStart(adapter, workflowAggregateId, operation.describe(args),
         plannedAtOf(args))) {
+      DebugTrail.step(CoreStep.DISPATCH_SKIPPED, "an earlier attempt started the workflow already");
       return;
     }
+    startsBeingDispatched
+        .put(workflowAggregateId.toString(), new java.util.concurrent.atomic.AtomicReference<>());
     // where the adapter says which workflow it created, this is the one moment when anybody
     // ever learns it. Phase two returns nothing, and the instance was created on the other
     // side of the commit. The version of the process definition comes along where the
@@ -1990,6 +2244,7 @@ public class MigrationProcessService<A> {
 
       this.workflowId.set(workflowId);
       this.processVersion.set(processVersion);
+      LogContext.add(LogContext.WORKFLOW_ID, workflowId);
 
     }
 
@@ -2049,7 +2304,7 @@ public class MigrationProcessService<A> {
     final var started = deliveryRecords.workflowStartRowOf(workflowAggregateId);
     if ((started != null) && adapter.getAdapterId().equals(started.adapterId()) && writtenForThisEntry(started,
         plannedAt)) {
-      log.info(
+      log.debug(
           "Skipped re-dispatched phase two of {} of aggregate '{}' (BPMN process '{}' of "
               + "workflow module '{}'): VanillaBP wrote down that adapter '{}' started workflow "
               + "'{}' for it - the previous dispatch attempt succeeded, the outbox entry is "
@@ -2066,7 +2321,7 @@ public class MigrationProcessService<A> {
         workflowAggregateId, plannedAt);
     switch (awareness) {
       case ACTIVE, COMPLETED -> {
-        log.info(
+        log.debug(
             "Skipped re-dispatched phase two of {} of aggregate '{}' (BPMN process '{}' of "
                 + "workflow module '{}'): adapter '{}' already knows the workflow ({}) - the "
                 + "previous dispatch attempt succeeded, the outbox entry is consumed without "
@@ -2133,12 +2388,15 @@ public class MigrationProcessService<A> {
     final var aggregateId = aggregatePersistenceSupport
         .getAggregateId(attachedAggregate);
 
+    aggregateSaved(aggregateId);
+
     final var subject = subjectOf(aggregateId);
 
     final var recordedLocation = deliveryRecords.locate(operation, aggregateId, args, adapterProcessServices);
     final var location = recordedLocation != null
         ? recordedLocation
         : elect(operation, aggregateId, args, subject, WorkflowLocator.Patience.NONE);
+    elected(location);
 
     switch (location.awareness()) {
       case COMPLETED -> {
@@ -2169,6 +2427,7 @@ public class MigrationProcessService<A> {
     if (adapter != null) {
       handlerOf(adapter, operation, args)
           .phaseOne(phaseOneRequest(attachedAggregate, args));
+      DebugTrail.step(CoreStep.CHECKED_BY_ADAPTER, "{}", operation.describe(args));
     }
 
     // NO adapter id is persisted. The BPMS which holds the workflow is asked again at
@@ -2197,6 +2456,7 @@ public class MigrationProcessService<A> {
     // workflow which nobody can find yet is given back with a due time instead
     final var location = elect(
         operation, workflowAggregateId, args, subject, WorkflowLocator.Patience.RETRY_UNAVAILABLE);
+    elected(location);
 
     switch (location.awareness()) {
       case UNKNOWN_TO_BPMS -> {
@@ -2212,11 +2472,15 @@ public class MigrationProcessService<A> {
                 + "entry - it disappeared between scheduling and dispatch); the entry is consumed",
             operation.describe(args),
             subject);
+        DebugTrail.step(CoreStep.DISPATCH_SKIPPED, "no BPMS knows it");
       }
-      case COMPLETED -> log.warn(
-          "Skipped phase two of {} of {}: it has ended already; the entry is consumed",
-          operation.describe(args),
-          subject);
+      case COMPLETED -> {
+        log.warn(
+            "Skipped phase two of {} of {}: it has ended already; the entry is consumed",
+            operation.describe(args),
+            subject);
+        DebugTrail.step(CoreStep.DISPATCH_SKIPPED, "it has ended already");
+      }
       // BPMS_UNAVAILABLE cannot get here (locate throws). The outbox retries
       default -> {
         final var workflowId = addressesTheWorkflow(operation)
@@ -2251,6 +2515,20 @@ public class MigrationProcessService<A> {
   }
 
   /**
+   * Notes in the trail which adapter holds what an operation is about, and puts the adapter into
+   * the logging context.
+   *
+   * @param location What the election found
+   */
+  private void elected(
+      final WorkflowLocator.Location<A> location) {
+
+    LogContext.add(LogContext.ADAPTER, adapterIdOf(location));
+    DebugTrail.step(CoreStep.BPMS_ELECTED, "{}. The answer is {}", location.source().wording(), location.awareness());
+
+  }
+
+  /**
    * Phase one of an operation which every deployed BPMS gets: one outbox entry per BPMS, each
    * with the adapter for which it was written.
    */
@@ -2264,9 +2542,11 @@ public class MigrationProcessService<A> {
 
     RuntimeException failure = null;
     for (final var adapter : targets) {
+      LogContext.add(LogContext.ADAPTER, adapter.getAdapterId());
       try {
         handlerOf(adapter, operation, args)
             .phaseOne(phaseOneRequest(null, args));
+        DebugTrail.step(CoreStep.CHECKED_BY_ADAPTER, "{}", operation.describe(args));
         schedulePhaseTwo(operation, null, adapter.getAdapterId(), adapter.getAdapterId(), args);
       } catch (final RuntimeException e) {
         // every BPMS is asked before the first failure is reported. A broadcast which
@@ -2453,6 +2733,7 @@ public class MigrationProcessService<A> {
           patience);
     }
     final var writtenDown = writtenDownAbout(workflowAggregateId);
+    LogContext.add(LogContext.WORKFLOW_ID, writtenDown.workflowId());
     return workflowLocator.locate(
         adapterProcessServices,
         adapter -> probe(operation, adapter, workflowAggregateId, args, writtenDown.workflowId()),
@@ -3005,6 +3286,7 @@ public class MigrationProcessService<A> {
         final String workflowId) {
 
       this.workflowId.set(workflowId);
+      LogContext.add(LogContext.WORKFLOW_ID, workflowId);
 
     }
 
@@ -3271,7 +3553,15 @@ public class MigrationProcessService<A> {
       final A workflowAggregate,
       final String historyContext) {
 
-    return workflowViewer.getProcessDefinitions(workflowAggregate, historyContext);
+    try (var ignored = LogContext
+        .openInside(
+            LogContext.ACTION_READ_WORKFLOW,
+            workflowModuleId,
+            bpmnProcessId,
+            idOfTheAggregateIfItHasOne(workflowAggregate))) {
+      DebugTrail.step(CoreStep.CALLED_BY_APPLICATION, "reading the process definitions");
+      return workflowViewer.getProcessDefinitions(workflowAggregate, historyContext);
+    }
 
   }
 
@@ -3286,7 +3576,11 @@ public class MigrationProcessService<A> {
   public InputStream getBpmnXml(
       final String processDefinitionId) {
 
-    return workflowViewer.getBpmnXml(processDefinitionId);
+    try (var ignored = LogContext
+        .openInside(LogContext.ACTION_READ_WORKFLOW, workflowModuleId, bpmnProcessId, null)) {
+      DebugTrail.step(CoreStep.CALLED_BY_APPLICATION, "reading the BPMN model '{}'", processDefinitionId);
+      return workflowViewer.getBpmnXml(processDefinitionId);
+    }
 
   }
 
@@ -3304,7 +3598,15 @@ public class MigrationProcessService<A> {
       final A workflowAggregate,
       final String historyContext) {
 
-    return workflowViewer.getWorkflowHistory(workflowAggregate, historyContext);
+    try (var ignored = LogContext
+        .openInside(
+            LogContext.ACTION_READ_WORKFLOW,
+            workflowModuleId,
+            bpmnProcessId,
+            idOfTheAggregateIfItHasOne(workflowAggregate))) {
+      DebugTrail.step(CoreStep.CALLED_BY_APPLICATION, "reading the workflow history");
+      return workflowViewer.getWorkflowHistory(workflowAggregate, historyContext);
+    }
 
   }
 
@@ -3417,8 +3719,11 @@ public class MigrationProcessService<A> {
       final String operationDescription,
       final Runnable operation) {
 
+    LogContext.add(LogContext.ADAPTER, adapter.getAdapterId());
+    DebugTrail.step(CoreStep.HANDED_TO_ADAPTER, "the adapter calls its BPMS");
     try {
       operation.run();
+      DebugTrail.step(CoreStep.ADAPTER_RETURNED, "the adapter is done");
     } catch (final RuntimeException e) {
       if (io.vanillabp.integration.adapter.migration.workflowstart.RefusedStart.isTheCauseOf(e)) {
         throw new PhaseTwoPermanentFailure(

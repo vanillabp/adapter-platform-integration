@@ -12,6 +12,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.repository.MongoRepository;
 
 import io.vanillabp.integration.adapter.migration.delivery.AggregateBoundWorkflowStarts;
+import io.vanillabp.integration.adapter.migration.delivery.ExpiredWorkflowStarts;
 import io.vanillabp.integration.adapter.migration.mongo.MongoSchema;
 import io.vanillabp.integration.adapter.migration.processservice.PhaseTwoRouter;
 import io.vanillabp.integration.config.VanillaBpConfigurationProperties;
@@ -87,9 +88,8 @@ public class MongoTaskDeliveryLogAutoConfiguration {
    *          retention of delivery records (<code>vanillabp.delivery.retention</code>,
    *          falling back to <code>vanillabp.outbox.retention</code>), and for the retention
    *          of the documents about started workflows
-   * @param phaseTwoRouter Where the process services are collected. The sieve of the
-   *          workflow-start documents asks it, and only where the application switched that
-   *          sieve on. It is a provider and not the bean itself, because the router is built
+   * @param phaseTwoRouter Where the process services are collected. The cleanup of the
+   *          workflow-start documents asks it whether a workflow still runs. It is a provider and not the bean itself, because the router is built
    *          from the process-service beans
    * @return The {@link TaskDeliveryLog} used for MongoDB-persisted aggregates
    */
@@ -102,11 +102,10 @@ public class MongoTaskDeliveryLogAutoConfiguration {
     final var collection = collectionOf(vanillaBpProperties);
     return new MongoTaskDeliveryLog(
         mongoTemplate, collection, vanillaBpProperties.resolvedDeliveryRetention(), vanillaBpProperties
-            .resolvedWorkflowStartRetention(), vanillaBpProperties
-                .keepsWorkflowStartWhileAggregateExists()
-                    ? new AggregateBoundWorkflowStarts(
-                        () -> phaseTwoRouter.getIfAvailable(), collection)
-                    : null);
+            .resolvedWorkflowStartRetention(), new ExpiredWorkflowStarts(
+                phaseTwoRouter::getIfAvailable, vanillaBpProperties.keepsWorkflowStartWhileAggregateExists()
+                    ? new AggregateBoundWorkflowStarts(phaseTwoRouter::getIfAvailable, collection)
+                    : null));
 
   }
 

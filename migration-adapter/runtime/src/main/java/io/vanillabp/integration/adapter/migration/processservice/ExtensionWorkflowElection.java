@@ -149,4 +149,21 @@ public final class ExtensionWorkflowElection implements WorkflowElection {
 
   }
 
+  @Override
+  public void reportWorkflowEnd(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final Object workflowAggregateId,
+      final String workflowId,
+      final java.time.Instant endedAt) {
+
+    final var processService = router.processServiceOf(workflowModuleId, bpmnProcessId);
+    if (processService == null) {
+      // there is no row about a workflow which this application does not serve
+      return;
+    }
+    processService.writeDownTheWorkflowEnd(workflowAggregateId, workflowId, endedAt);
+
+  }
+
 }

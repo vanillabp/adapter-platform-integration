@@ -401,16 +401,16 @@ public class OutboxHousekeeping {
   }
 
   /**
-   * Says what the window did, once a night. Where something was left over, it says so at
-   * INFO. Somebody who decides whether to widen the window reads that line. A window which
-   * got through says the same at DEBUG, so a healthy log stays quiet.
+   * Says what the window did, once a night. Where something was left over, it is a WARN,
+   * because somebody has to decide whether to widen the window. A window which got through
+   * says the same at DEBUG, so a healthy log stays quiet.
    */
   private void reportTheWindow() {
 
     final var leftOver = remainingAfterTheWindow.orElse(0);
     if (leftOver > 0) {
       log
-          .info(
+          .warn(
               "The housekeeping window of the VanillaBP outbox store '{}' removed {} row(s) in {} and "
                   + "left {} dispatched entrie(s) behind - widen 'vanillabp.outbox.housekeeping.start' to "
                   + "'.end' if this repeats",

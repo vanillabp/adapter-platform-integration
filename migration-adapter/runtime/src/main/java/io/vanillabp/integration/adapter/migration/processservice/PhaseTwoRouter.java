@@ -3,12 +3,16 @@ package io.vanillabp.integration.adapter.migration.processservice;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import io.vanillabp.integration.adapter.migration.observability.CoreStep;
+import io.vanillabp.integration.spi.Election;
 import io.vanillabp.integration.spi.PhaseOperation;
 import io.vanillabp.integration.spi.PhaseOperationDispatch;
 import io.vanillabp.integration.spi.PhaseOperationRegistry;
 import io.vanillabp.integration.spi.PhaseTwoCall;
 import io.vanillabp.integration.spi.PhaseTwoOutbox;
 import io.vanillabp.integration.spi.TransactionRunner;
+import io.vanillabp.integration.spi.observability.DebugTrail;
+import io.vanillabp.integration.spi.observability.LogContext;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -191,6 +195,43 @@ public final class PhaseTwoRouter {
   }
 
   /**
+   * The names of the operations which start a workflow. Only their dispatch may meet the end of the
+   * workflow it is starting.
+   */
+  private final java.util.Set<String> operationsWhichStartAWorkflow = ConcurrentHashMap.newKeySet();
+
+  /**
+   * Whether the application is up: its workflows are processed, and nobody has begun to stop it.
+   */
+  private volatile boolean applicationRuns = false;
+
+  /**
+   * The platform integration says here that the application is up, or that it begins to stop.
+   *
+   * @param runs <code>true</code> once the workflow processing of every workflow module started,
+   *          <code>false</code> before it is stopped
+   */
+  public void setApplicationRuns(
+      final boolean runs) {
+
+    applicationRuns = runs;
+
+  }
+
+  /**
+   * Whether what is registered here is complete. While the application starts or stops, a process
+   * or an adapter may be missing which belongs to the application. So nobody may conclude from
+   * its absence that it is gone.
+   *
+   * @return Whether the application is up
+   */
+  public boolean isApplicationRunning() {
+
+    return applicationRuns;
+
+  }
+
+  /**
    * The process service of a BPMN process of a workflow module. A caller outside the
    * dispatch needs this when it has a workflow module and a BPMN process and nothing else.
    * The router is the one place where all of them are collected.
@@ -287,13 +328,35 @@ public final class PhaseTwoRouter {
     metrics.outboxDispatchStarted(call.operation(), previouslyAttempted);
     // whatever the dispatch logs (and a broken BPMS connection logs a lot) names the
     // workflow it belongs to, exactly like a task delivery does
-    try (var ignored = io.vanillabp.integration.adapter.migration.observability.DeliveryMdc
-        .ofPhaseTwoDispatch(
-            call.adapterId(),
+    try (var ignored = LogContext
+        .open(
+            call.operation(),
             call.workflowModuleId(),
             call.bpmnProcessId(),
-            call.workflowAggregateId())) {
-      dispatchRepeatingACollision(dispatch, call, previouslyAttempted, runner);
+            call.workflowAggregateId())
+        .with(LogContext.ADAPTER, call.adapterId())
+        .with(LogContext.TASK_ID, call.args().get(PhaseTwoCall.ARG_TASK_ID))) {
+      final var activationId = call.args().get(PhaseTwoCall.ARG_ACTIVATION_ID);
+      DebugTrail
+          .step(
+              CoreStep.DISPATCHED_FROM_OUTBOX,
+              "{}{}",
+              previouslyAttempted
+                  ? "an attempt before this one did not finish"
+                  : "the first attempt",
+              activationId == null
+                  ? ""
+                  : ", planned by activation '%s'".formatted(activationId));
+      try {
+        dispatchRepeatingACollision(dispatch, call, previouslyAttempted, runner);
+        theDispatchIsOver(call, true);
+      } catch (final RuntimeException e) {
+        theDispatchIsOver(call, false);
+        // the class of the failure and not its message. A BPMS may repeat a value of the
+        // application in its answer. The store logs the failure itself
+        DebugTrail.step(CoreStep.DISPATCH_FAILED, "{}", e.getClass().getName());
+        throw e;
+      }
     } catch (final RuntimeException e) {
       metrics
           .outboxDispatchFailed(
@@ -402,6 +465,27 @@ public final class PhaseTwoRouter {
   }
 
   /**
+   * Tells the process service that the dispatch of a start is over, see
+   * {@link MigrationProcessService#theStartIsDispatched(String, boolean)}. Any other operation says
+   * nothing there. It may be dispatched for the same aggregate while the start still runs, and then
+   * it would end the wait of the start.
+   */
+  private void theDispatchIsOver(
+      final PhaseTwoCall call,
+      final boolean succeeded) {
+
+    if (!operationsWhichStartAWorkflow.contains(call.operation())) {
+      return;
+    }
+    final var processService = registrations
+        .get(new RegistrationKey(call.workflowModuleId(), call.bpmnProcessId()));
+    if (processService != null) {
+      processService.theStartIsDispatched(call.workflowAggregateId(), succeeded);
+    }
+
+  }
+
+  /**
    * The runner which provides the transaction of a dispatch: the one which serves the
    * aggregate of the call where a process service is registered for it, otherwise the
    * platform's.
@@ -454,6 +538,9 @@ public final class PhaseTwoRouter {
   public void registerOperation(
       final PhaseOperation operation) {
 
+    if (operation.election() == Election.STARTS_THE_WORKFLOW) {
+      operationsWhichStartAWorkflow.add(operation.name());
+    }
     final PhaseOperationDispatch dispatch = (
         call,
         previouslyAttempted) -> dispatchToProcessService(operation, call, previouslyAttempted);
