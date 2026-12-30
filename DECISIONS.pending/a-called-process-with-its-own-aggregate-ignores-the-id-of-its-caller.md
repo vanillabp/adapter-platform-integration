@@ -17,6 +17,8 @@ two cases:
 - The adapter names the calling workflow with `BpmsInitiatedStartContext#getCallingWorkflow()`, the
   value of the variable is that workflow's id, and the two processes work on different aggregates.
   This holds even if an aggregate of the called process has the same id by chance.
+  The adapter names the workflow module of the caller as well. A caller of another module never shares
+  the aggregate.
 - The adapter names no id of a caller, no aggregate of the called process has the id, and an aggregate of
   another workflow service of this application has it. This is a guess, so a WARN names the id and what
   was made of it.
