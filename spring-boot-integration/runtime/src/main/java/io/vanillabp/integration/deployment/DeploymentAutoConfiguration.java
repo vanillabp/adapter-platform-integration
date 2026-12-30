@@ -11,6 +11,7 @@ import org.springframework.core.io.ResourceLoader;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import io.vanillabp.integration.adapter.migration.deployment.DeploymentService;
 import io.vanillabp.integration.adapter.migration.deployment.SuspendedWorkflowReporting;
+import io.vanillabp.integration.adapter.migration.processservice.PhaseTwoRouter;
 import io.vanillabp.integration.adapter.spi.AdapterDeploymentService;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskWiring;
 import io.vanillabp.integration.extension.spi.ExtensionWiringService;
@@ -71,6 +72,8 @@ public class DeploymentAutoConfiguration {
    * @param suspendedWorkflowReporting The core's reporter which the adapters got. It is
    *          connected to the deployment service built here, so that a workflow an adapter
    *          finds suspended reaches the extensions of that adapter
+   * @param phaseTwoRouter Where the process services are collected. It is told when the
+   *          application is up and when it begins to stop
    * @return The lifecycle bean which deploys while the context comes up and stops workflow
    *         processing when it goes down
    */
@@ -83,7 +86,8 @@ public class DeploymentAutoConfiguration {
       final ObjectProvider<ProcessService<?>> processServices,
       final WorkflowTaskWiring workflowTaskWiring,
       final ResourceLoader resourceLoader,
-      final ObjectProvider<SuspendedWorkflowReporting> suspendedWorkflowReporting) {
+      final ObjectProvider<SuspendedWorkflowReporting> suspendedWorkflowReporting,
+      final ObjectProvider<PhaseTwoRouter> phaseTwoRouter) {
 
     final List<AdapterDeploymentService<?, ?>> deploymentServices = deploymentServiceProvider
         .stream()
@@ -106,6 +110,8 @@ public class DeploymentAutoConfiguration {
         properties, deploymentServices, wiringServices, workflowTaskWiring, new WorkflowServicesWhichAreNoBeans(
             resourceLoader, allWorkflowModules));
     suspendedWorkflowReporting.ifAvailable(reporting -> reporting.connect(deploymentService));
+    phaseTwoRouter
+        .ifAvailable(router -> deploymentService.tellWhetherTheApplicationRuns(router::setApplicationRuns));
 
     return new SpringBootDeploymentService(
         deploymentService, allWorkflowModules, processServices);

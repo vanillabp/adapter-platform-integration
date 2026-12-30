@@ -21,7 +21,7 @@ vanillabp:
           allow-full-sync-with-bpms: true
   outbox:
     poll-interval: PT0.2S
-    attempt-frequency: PT0.5S
+    attempt-frequency: PT5M
     housekeeping:
       start: 00:01
       end: 00:00

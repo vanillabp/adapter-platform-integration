@@ -2131,12 +2131,13 @@ Without a known end, `ExpiredWorkflowStarts` judges the row once its period pass
 log proves that the workflow runs. Otherwise the adapter of the row is asked with the id of the
 workflow. The answers:
 
-|                                        Answer                                        |                   What happens to the row                    |
-|--------------------------------------------------------------------------------------|--------------------------------------------------------------|
-| it runs                                                                              | it stays, and the question comes again after another period  |
-| it ended                                                                             | this moment counts as its end, and there is no more question |
-| the BPMS does not know it                                                            | it is deleted                                                |
-| no answer: the BPMS is unreachable, the adapter is gone, or it cannot find workflows | it stays, and the question comes again after a day           |
+|                                                                Answer                                                                 |                   What happens to the row                    |
+|---------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------|
+| it runs                                                                                                                               | it stays, and the question comes again after another period  |
+| it ended                                                                                                                              | this moment counts as its end, and there is no more question |
+| the BPMS does not know it                                                                                                             | it is deleted                                                |
+| the BPMS does not respond                                                                                                             | it stays, and the question comes again after a day           |
+| nobody can ever answer: the adapter cannot find workflows, or the adapter or the BPMN process is not part of the application any more | it is deleted, as in 2.0: its period passed since the start  |
 
 The cleanup runs on every node, once an hour and only where something was recorded. While the
 application starts, only the part runs which asks no BPMS, because no adapter is ready then. The first
@@ -2146,8 +2147,12 @@ connection and no transaction is open while the BPMS is asked. A BPMS which does
 once per run, and its other rows are put off for a day as well. One run looks at a thousand rows at most.
 Every write names the id of the workflow, because the aggregate may have started a second one meanwhile.
 
-An adapter whose `canLocateWorkflows` is `false` cannot answer, so its rows stay until the end is
-reported. A `TaskDeliveryLog` of an application does not take part. It keeps its rows as it did, because
+The last line exists so that such rows do not pile up. Most of them come from an adapter which was
+dropped after a migration. But a missing adapter or process proves nothing while the application starts
+or stops. `DeploymentService` tells `PhaseTwoRouter` when the workflow processing started and before it
+is stopped, and `ExpiredWorkflowStarts` leaves the rows without an end alone at any other time.
+
+A `TaskDeliveryLog` of an application does not take part. It keeps its rows as it did, because
 `recordWorkflowEnd` has a default which writes nothing.
 
 `TheRowOfAStartedWorkflowIsKeptFromItsEndTest` holds all of it: in this module against the relational

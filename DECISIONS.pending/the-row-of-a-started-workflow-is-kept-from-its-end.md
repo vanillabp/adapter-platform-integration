@@ -15,9 +15,19 @@ It would cost every workflow something, and the question below costs one request
 **Where it is not known, the row is looked at once its period passed.** An open task in the log proves
 that the workflow runs. Otherwise the adapter named by the row is asked. A workflow which runs keeps its
 row for another period. One which ended keeps it for one more period, counted from the answer. The row of
-a workflow the BPMS does not know goes. Where nobody can answer, the row stays and the question comes
-again after a day. An hour would ask a BPMS which is gone for good twenty-four times a day. A whole period
-would keep the row of an ended workflow for a second month.
+a workflow the BPMS does not know goes. Where the BPMS does not respond, the row stays and the question
+comes again after a day. An hour would ask a BPMS which is down for long twenty-four times a day. A whole
+period would keep the row of an ended workflow for a second month.
+
+**Where nobody can ever answer, the row goes as in 2.0,** once the period passed since the start. That is
+an adapter which cannot find workflows at all, such as the one of the Process-Engine-API. And it is an
+adapter or a BPMN process which is not part of the application any more, for example after an
+application moved to another BPMS and dropped the old adapter. Keeping such rows was tried first. They
+would pile up without end, and every one of them would be looked at every day. An open task in the log
+still keeps the row, and a reported end still counts from the end.
+
+"Not part of the application any more" is concluded only while the application is up. While it starts or
+stops, an adapter or a process may be missing which belongs to it. Then no row without an end is looked at.
 
 **No change of the schema.** `TASK_CLOSED_AT` was empty in such a row and holds the end now.
 `LAST_SEEN_AT` is what the period counts from, as before. `RECORDED_AT` stays the start of the workflow,
@@ -34,8 +44,9 @@ later. For an embedded BPMS it belongs to the transaction which ends the workflo
 **What stays as it is.** `keep-workflow-start-while-aggregate-exists` decides on top of this. A
 `TaskDeliveryLog` of an application keeps its rows as before, because the new method has a default.
 
-**The price.** An adapter which cannot find workflows, such as the one of the Process-Engine-API, never
-answers. Its rows stay until an end is reported. Before, they went after thirty days.
+**The price.** Without a known end, a workflow costs its BPMS one question per period. And on an adapter
+which cannot find workflows, a workflow which runs longer than the period still loses its row while it
+runs, unless the log holds an open task of it.
 
 Referred to by: `migration-adapter/README.md` (how long a start row is kept), the javadoc of
 `ExpiredWorkflowStarts`.

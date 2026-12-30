@@ -162,6 +162,47 @@ public class DeploymentServiceTest {
   }
 
   @Nested
+  @DisplayName("Whether the application is up")
+  class WhetherTheApplicationIsUp {
+
+    private final List<Boolean> told = new java.util.LinkedList<>();
+
+    private DeploymentService testee() {
+
+      final var testee = new DeploymentService(
+          createPropertiesWithAdapter("adapter-test1"), List.of(adapter1DeploymentService), List.of());
+      testee.tellWhetherTheApplicationRuns(told::add);
+      return testee;
+
+    }
+
+    @Test
+    @DisplayName("It is up once the workflow processing started, and not any more when the stop begins")
+    public void upFromTheStartUntilTheStop() {
+
+      final var testee = testee();
+      testee.startWorkflowProcessing(List.of());
+      assertEquals(List.of(true), told);
+
+      testee.stopWorkflowProcessing(List.of());
+      assertEquals(List.of(true, false), told);
+
+    }
+
+    @Test
+    @DisplayName("A start which fails never says that the application is up")
+    public void aFailedStartIsNotUp() {
+
+      final var testee = testee();
+      org.junit.jupiter.api.Assertions
+          .assertThrows(RuntimeException.class, () -> testee.startWorkflowProcessing(null));
+      assertEquals(List.of(), told);
+
+    }
+
+  }
+
+  @Nested
   @DisplayName("deployResources Tests")
   class DeployResourcesTests {
 

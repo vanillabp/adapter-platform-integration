@@ -139,13 +139,22 @@ public class TheRowOfAStartedWorkflowIsKeptFromItsEndTest {
   private void startedLongAgo(
       final String aggregateId) {
 
+    startedLongAgo(ADAPTER, aggregateId);
+
+  }
+
+  private void startedLongAgo(
+      final String adapterId,
+      final String aggregateId) {
+
     transactionTemplate
         .executeWithoutResult(
             status -> deliveryLog
                 .recordWorkflowStart(
                     TaskDelivery
                         .workflowStart(
-                            ADAPTER, MODULE, PROCESS, aggregateId, "instance-of-%s".formatted(aggregateId), LONG_AGO)));
+                            adapterId, MODULE, PROCESS, aggregateId, "instance-of-%s".formatted(aggregateId),
+                            LONG_AGO)));
 
   }
 
@@ -244,6 +253,20 @@ public class TheRowOfAStartedWorkflowIsKeptFromItsEndTest {
     assertEquals(yesterday, rowOf("9101").taskClosedAt());
     assertEquals(LONG_AGO, rowOf("9101").recordedAt());
     assertNull(rowOf("9102"), "its period after the end passed");
+    assertEquals(List.of(), TheBpmsAnswers.ASKED_ABOUT);
+
+  }
+
+  @Test
+  @DisplayName("The row of an adapter which is not part of the application any more goes after the period")
+  public void theAdapterIsGone() throws Exception {
+
+    startedLongAgo("retired", "9201");
+    TheBpmsAnswers.ASKED_ABOUT.clear();
+
+    deliveryLog.cleanUpExpiredRecords();
+
+    assertNull(rowOf("9201"), "nobody will ever be able to say whether this workflow runs");
     assertEquals(List.of(), TheBpmsAnswers.ASKED_ABOUT);
 
   }

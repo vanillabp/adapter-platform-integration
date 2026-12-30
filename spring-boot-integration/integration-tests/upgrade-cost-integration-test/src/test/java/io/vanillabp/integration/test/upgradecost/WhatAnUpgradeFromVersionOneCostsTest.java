@@ -328,7 +328,7 @@ public class WhatAnUpgradeFromVersionOneCostsTest {
         lanes,
         "this measurement reads the default, and the default is %d".formatted(lanes));
 
-    dispatch.holdEveryCallUntilThereAre(lanes, UNTIL_THE_OTHERS_COUNT_AS_ABSENT);
+    dispatch.holdTheFirstCallsUntilThereAre(lanes, UNTIL_THE_OTHERS_COUNT_AS_ABSENT);
 
     // two starts per lane, so no lane is left without work while the others are held
     final var started = IntStream

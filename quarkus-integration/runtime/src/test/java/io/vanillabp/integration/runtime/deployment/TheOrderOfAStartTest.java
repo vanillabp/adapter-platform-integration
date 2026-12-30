@@ -95,6 +95,7 @@ public class TheOrderOfAStartTest {
     testee.extensionWiringServices = InstanceDouble.of(List.<ExtensionWiringService<?, ?>>of());
     testee.processServices = InstanceDouble.of(List.<ProcessService<?>>of(processServiceBean));
     testee.suspendedWorkflowReporting = new SuspendedWorkflowReporting();
+    testee.phaseTwoRouter = new io.vanillabp.integration.adapter.migration.processservice.PhaseTwoRouter();
 
     testee.deployAndStart();
 

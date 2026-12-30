@@ -194,6 +194,37 @@ public final class PhaseTwoRouter {
   }
 
   /**
+   * Whether the application is up: its workflows are processed, and nobody has begun to stop it.
+   */
+  private volatile boolean applicationRuns = false;
+
+  /**
+   * The platform integration says here that the application is up, or that it begins to stop.
+   *
+   * @param runs <code>true</code> once the workflow processing of every workflow module started,
+   *          <code>false</code> before it is stopped
+   */
+  public void setApplicationRuns(
+      final boolean runs) {
+
+    applicationRuns = runs;
+
+  }
+
+  /**
+   * Whether what is registered here is complete. While the application starts or stops, a process
+   * or an adapter may be missing which belongs to the application. So nobody may conclude from
+   * its absence that it is gone.
+   *
+   * @return Whether the application is up
+   */
+  public boolean isApplicationRunning() {
+
+    return applicationRuns;
+
+  }
+
+  /**
    * The process service of a BPMN process of a workflow module. A caller outside the
    * dispatch needs this when it has a workflow module and a BPMN process and nothing else.
    * The router is the one place where all of them are collected.

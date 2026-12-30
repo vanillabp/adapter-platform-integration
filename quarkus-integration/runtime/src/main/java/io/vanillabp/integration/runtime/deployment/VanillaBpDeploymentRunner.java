@@ -157,6 +157,13 @@ public class VanillaBpDeploymentRunner {
   @Inject
   SuspendedWorkflowReporting suspendedWorkflowReporting;
 
+  /**
+   * Where the process services are collected. It is told when the application is up and when it
+   * begins to stop.
+   */
+  @Inject
+  io.vanillabp.integration.adapter.migration.processservice.PhaseTwoRouter phaseTwoRouter;
+
   private DeploymentService deploymentService;
 
   private List<String> workflowModuleIds;
@@ -215,6 +222,7 @@ public class VanillaBpDeploymentRunner {
 
     deploymentService = deploymentServiceOf(deploymentServices, wiringServices);
     suspendedWorkflowReporting.connect(deploymentService);
+    deploymentService.tellWhetherTheApplicationRuns(phaseTwoRouter::setApplicationRuns);
 
     // What the BUILD found out about the configuration files of the workflow modules.
     // The recorder which reports it runs before there are beans. So it kept the

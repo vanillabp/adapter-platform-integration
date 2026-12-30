@@ -107,6 +107,26 @@ public class DeploymentService {
   private final UnclaimedBpmnProcessHints unclaimedProcessHints;
 
   /**
+   * Who wants to know whether the application is up.
+   */
+  private volatile java.util.function.Consumer<Boolean> whetherTheApplicationRuns = runs -> {
+  };
+
+  /**
+   * Names who is told whether the application is up. The platform integration connects the router
+   * of the process services here. The cleanup of the delivery log reads it there.
+   *
+   * @param listener Gets <code>true</code> once the workflow processing of every workflow module
+   *          started, and <code>false</code> before it is stopped
+   */
+  public void tellWhetherTheApplicationRuns(
+      final java.util.function.Consumer<Boolean> listener) {
+
+    this.whetherTheApplicationRuns = listener;
+
+  }
+
+  /**
    * The pipeline without the checks which belong to a whole workflow module.
    *
    * @param properties Attributes for configuration of the deployment process.
@@ -1232,6 +1252,7 @@ public class DeploymentService {
 
     try {
       this.<BPMN, PC>startWorkflowProcessingOfEachModule(workflowModuleIds);
+      whetherTheApplicationRuns.accept(true);
     } catch (final RuntimeException e) {
       // the box is written unless it was written already. A check which had to throw where
       // it stands, or an adapter which cannot start, ends this start. What was found until
@@ -1348,6 +1369,9 @@ public class DeploymentService {
   @SuppressWarnings("unchecked")
   public <BPMN, PC> void stopWorkflowProcessing(
       final List<String> workflowModuleIds) {
+
+    // first of all. From now on something may be missing which belongs to the application
+    whetherTheApplicationRuns.accept(false);
 
     final var reversedWiringServices = new LinkedList<>(wiringServices);
     Collections.reverse(reversedWiringServices);

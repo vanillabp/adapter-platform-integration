@@ -244,6 +244,7 @@ public class TheRowOfAStartedWorkflowIsKeptFromItsEndTest {
         })
         .build();
     router.register(processService);
+    router.setApplicationRuns(true);
 
   }
 
@@ -403,9 +404,8 @@ public class TheRowOfAStartedWorkflowIsKeptFromItsEndTest {
 
   }
 
-  @Test
-  @DisplayName("Rows nobody can judge stay: an adapter which finds no workflows, one which is gone, a process which is gone")
-  public void rowsNobodyCanJudge() {
+  /** One row per reason why no answer will ever come. */
+  private void startedWhereNobodyCanEverAnswer() {
 
     started(ADAPTER, "1", "a", LONG_AGO);
     started("retired", "2", "b", LONG_AGO);
@@ -414,12 +414,85 @@ public class TheRowOfAStartedWorkflowIsKeptFromItsEndTest {
             TaskDelivery.workflowStart(ADAPTER, MODULE, "AProcessOfThePast", "3", "c", LONG_AGO));
     bpms.canLocateWorkflows = false;
 
-    assertEquals(0, cleanUp());
+  }
 
-    assertEquals(List.of(), bpms.askedAbout, "an adapter which cannot find workflows would answer 'unknown'");
-    assertEquals("a", rowOf("1").workflowId());
-    assertEquals("b", rowOf("2").workflowId());
-    assertTrue(logOf(store).workflowStartOf(MODULE, "AProcessOfThePast", "3").isPresent());
+  private long rowsOfThoseLeft() {
+
+    return store.expiredWorkflowStarts(Instant.now().plus(PERIOD), false, 10).size();
+
+  }
+
+  @Test
+  @DisplayName("Where nobody can ever answer, the row goes once the period passed since the start")
+  public void nobodyCanEverAnswer() {
+
+    startedWhereNobodyCanEverAnswer();
+    started("retired", "young", "d", Instant.now().minus(PERIOD).plus(Duration.ofDays(1)));
+
+    assertEquals(3, cleanUp());
+
+    assertEquals(List.of(), bpms.askedAbout, "an adapter which cannot find workflows would answer with a guess");
+    assertEquals(1, rowsOfThoseLeft());
+    assertEquals("d", rowOf("young").workflowId(), "its period has not passed");
+
+  }
+
+  @Test
+  @DisplayName("Where nobody can ever answer, the aggregate, an open task and a reported end still count")
+  public void whatStillKeepsARowNobodyCanJudge() {
+
+    startedWhereNobodyCanEverAnswer();
+    assertEquals(0, cleanUp(row -> false));
+    assertEquals(0, cleanUp(row -> null));
+    assertEquals(3, rowsOfThoseLeft());
+
+    started("retired", "with-a-task", "e", LONG_AGO);
+    store
+        .record(
+            new TaskDelivery(
+                "key", "retired", MODULE, PROCESS, "with-a-task", "e", "sign", null, "task-1", "COMPLETION_PENDING", null, null, Instant
+                    .now(), null));
+    started("retired", "ended", "f", LONG_AGO);
+    store.recordWorkflowEnd(MODULE, PROCESS, "ended", "f", Instant.now().minus(Duration.ofDays(1)));
+
+    cleanUp();
+
+    assertEquals("e", rowOf("with-a-task").workflowId());
+    assertEquals("f", rowOf("ended").workflowId());
+
+  }
+
+  @Test
+  @DisplayName("While the application starts or stops, a missing adapter or process proves nothing")
+  public void whileTheApplicationIsNotUp() {
+
+    startedWhereNobodyCanEverAnswer();
+    router.setApplicationRuns(false);
+
+    assertEquals(0, cleanUp());
+    assertEquals(0, new ExpiredWorkflowStarts(() -> null, null).cleanUp(store, PERIOD));
+    assertEquals(0, new ExpiredWorkflowStarts(null, null).cleanUp(store, PERIOD));
+    assertEquals(3, rowsOfThoseLeft());
+
+    // nothing was put off. The first run after the start judges the rows
+    router.setApplicationRuns(true);
+    assertEquals(3, cleanUp());
+
+  }
+
+  @Test
+  @DisplayName("A stop which begins while the rows are judged ends the conclusions")
+  public void aStopWhichBeginsMeanwhile() {
+
+    started(ADAPTER, "first", "a", LONG_AGO);
+    started("retired", "second", "b", LONG_AGO.plusSeconds(1));
+    bpms.answer = () -> {
+      router.setApplicationRuns(false);
+      return WorkflowAwareness.ACTIVE;
+    };
+
+    assertEquals(0, cleanUp());
+    assertEquals("b", rowOf("second").workflowId());
 
   }
 
