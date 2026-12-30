@@ -43,8 +43,8 @@ public interface WorkflowStartRows {
 
   /**
    * Moves the moment a row was last seen. It changes nothing where the row is about another
-   * workflow by now, where the end of the workflow was written down meanwhile, or where somebody
-   * else moved the moment first. So where several nodes look at one row, one of them wins.
+   * workflow by now, where the end of the workflow was written down since the row was read, or
+   * where somebody else moved the moment first. The end itself stays as it is. So where several nodes look at one row, one of them wins.
    *
    * @param row The row, as it was read
    * @param seenBefore The moment in the store has to be before this one

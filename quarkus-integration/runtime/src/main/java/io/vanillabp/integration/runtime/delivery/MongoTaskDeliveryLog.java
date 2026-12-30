@@ -367,7 +367,11 @@ public class MongoTaskDeliveryLog implements TaskDeliveryLog, PlatformDefaultSto
     return deliveryCollection()
         .updateOne(
             theStartOf(row.deliveryKey(), row.workflowId())
-                .append("taskClosedAt", null)
+                .append(
+                    "taskClosedAt",
+                    row.taskClosedAt() == null
+                        ? null
+                        : new Document("$ne", null))
                 .append("lastSeenAt", new Document("$lt", Date.from(seenBefore))),
             Updates.set("lastSeenAt", Date.from(seenAt)))
         .getModifiedCount() > 0;

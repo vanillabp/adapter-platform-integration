@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import io.vanillabp.integration.adapter.migration.observability.CoreStep;
+import io.vanillabp.integration.spi.Election;
 import io.vanillabp.integration.spi.PhaseOperation;
 import io.vanillabp.integration.spi.PhaseOperationDispatch;
 import io.vanillabp.integration.spi.PhaseOperationRegistry;
@@ -192,6 +193,12 @@ public final class PhaseTwoRouter {
         processService);
 
   }
+
+  /**
+   * The names of the operations which start a workflow. Only their dispatch may meet the end of the
+   * workflow it is starting.
+   */
+  private final java.util.Set<String> operationsWhichStartAWorkflow = ConcurrentHashMap.newKeySet();
 
   /**
    * Whether the application is up: its workflows are processed, and nobody has begun to stop it.
@@ -458,18 +465,22 @@ public final class PhaseTwoRouter {
   }
 
   /**
-   * Tells the process service of a call that its dispatch is over, see
-   * {@link MigrationProcessService#theDispatchIsOver(String, boolean)}. A call of an extension
-   * may belong to no process service.
+   * Tells the process service that the dispatch of a start is over, see
+   * {@link MigrationProcessService#theStartIsDispatched(String, boolean)}. Any other operation says
+   * nothing there. It may be dispatched for the same aggregate while the start still runs, and then
+   * it would end the wait of the start.
    */
   private void theDispatchIsOver(
       final PhaseTwoCall call,
       final boolean succeeded) {
 
+    if (!operationsWhichStartAWorkflow.contains(call.operation())) {
+      return;
+    }
     final var processService = registrations
         .get(new RegistrationKey(call.workflowModuleId(), call.bpmnProcessId()));
     if (processService != null) {
-      processService.theDispatchIsOver(call.workflowAggregateId(), succeeded);
+      processService.theStartIsDispatched(call.workflowAggregateId(), succeeded);
     }
 
   }
@@ -527,6 +538,9 @@ public final class PhaseTwoRouter {
   public void registerOperation(
       final PhaseOperation operation) {
 
+    if (operation.election() == Election.STARTS_THE_WORKFLOW) {
+      operationsWhichStartAWorkflow.add(operation.name());
+    }
     final PhaseOperationDispatch dispatch = (
         call,
         previouslyAttempted) -> dispatchToProcessService(operation, call, previouslyAttempted);

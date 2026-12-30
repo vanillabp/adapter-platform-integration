@@ -356,7 +356,7 @@ public class JdbcTaskDeliveryStore implements WorkflowStartRows {
   private static final String WORKFLOW_START_SEEN = """
       UPDATE %s \
       SET LAST_SEEN_AT = ? \
-      WHERE DELIVERY_KEY = ? AND RECORD_KIND = ? AND WORKFLOW_ID = ? AND TASK_CLOSED_AT IS NULL \
+      WHERE DELIVERY_KEY = ? AND RECORD_KIND = ? AND WORKFLOW_ID = ? AND TASK_CLOSED_AT IS %s \
       AND LAST_SEEN_AT < ?""";
 
   private static final String RECORD_THE_END_OF_A_WORKFLOW = """
@@ -433,6 +433,8 @@ public class JdbcTaskDeliveryStore implements WorkflowStartRows {
 
   private final String workflowStartSeen;
 
+  private final String endedWorkflowStartSeen;
+
   private final String recordTheEndOfAWorkflow;
 
   private final String recordTheEndOfAnUnnamedWorkflow;
@@ -486,7 +488,8 @@ public class JdbcTaskDeliveryStore implements WorkflowStartRows {
     this.deleteEndedWorkflowStarts = DELETE_ENDED_WORKFLOW_STARTS.formatted(tableName);
     this.selectExpiredWorkflowStarts = SELECT_EXPIRED_WORKFLOW_STARTS.formatted(tableName, "NULL");
     this.selectExpiredEndedWorkflowStarts = SELECT_EXPIRED_WORKFLOW_STARTS.formatted(tableName, "NOT NULL");
-    this.workflowStartSeen = WORKFLOW_START_SEEN.formatted(tableName);
+    this.workflowStartSeen = WORKFLOW_START_SEEN.formatted(tableName, "NULL");
+    this.endedWorkflowStartSeen = WORKFLOW_START_SEEN.formatted(tableName, "NOT NULL");
     this.recordTheEndOfAWorkflow = RECORD_THE_END_OF_A_WORKFLOW.formatted(tableName);
     this.recordTheEndOfAnUnnamedWorkflow = RECORD_THE_END_OF_AN_UNNAMED_WORKFLOW.formatted(tableName);
     this.deleteWorkflowStart = DELETE_WORKFLOW_START.formatted(tableName);
@@ -1144,13 +1147,15 @@ public class JdbcTaskDeliveryStore implements WorkflowStartRows {
       final Instant seenBefore,
       final Instant seenAt) {
 
-    return changeRows("keep the row about a started workflow", workflowStartSeen, statement -> {
-      UtcTimestamps.write(statement, 1, seenAt);
-      statement.setString(2, row.deliveryKey());
-      statement.setString(3, WORKFLOW_START);
-      statement.setString(4, row.workflowId());
-      UtcTimestamps.write(statement, 5, seenBefore);
-    }) > 0;
+    return changeRows("keep the row about a started workflow", row.taskClosedAt() == null
+        ? workflowStartSeen
+        : endedWorkflowStartSeen, statement -> {
+          UtcTimestamps.write(statement, 1, seenAt);
+          statement.setString(2, row.deliveryKey());
+          statement.setString(3, WORKFLOW_START);
+          statement.setString(4, row.workflowId());
+          UtcTimestamps.write(statement, 5, seenBefore);
+        }) > 0;
 
   }
 

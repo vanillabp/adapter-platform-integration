@@ -299,12 +299,13 @@ public class AStartIsNoOpenWorkTest {
         0,
         cleanUpWorkflowStarts(Duration.ofDays(30), row -> false),
         "an aggregate which is still there keeps the row past the period");
+    // the row is put off for a week each time. Shortening the period is the same as waiting
     assertEquals(
         0,
-        cleanUpWorkflowStarts(Duration.ofDays(30), row -> null),
+        cleanUpWorkflowStarts(Duration.ofDays(22), row -> null),
         "a sieve which cannot say keeps the row rather than deleting it on a guess");
 
-    assertEquals(1, cleanUpWorkflowStarts(Duration.ofDays(30), row -> {
+    assertEquals(1, cleanUpWorkflowStarts(Duration.ofDays(14), row -> {
       assertEquals(MODULE, row.workflowModuleId());
       assertEquals(PROCESS, row.bpmnProcessId());
       assertEquals(AGGREGATE, row.workflowAggregateId());

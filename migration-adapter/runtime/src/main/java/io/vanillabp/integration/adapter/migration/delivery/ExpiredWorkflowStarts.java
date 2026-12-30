@@ -2,11 +2,12 @@ package io.vanillabp.integration.adapter.migration.delivery;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.Supplier;
 
 import io.vanillabp.integration.adapter.migration.processservice.PhaseTwoRouter;
+import io.vanillabp.integration.adapter.spi.WorkflowAwareness;
 import io.vanillabp.integration.spi.TaskDelivery;
 import io.vanillabp.integration.spi.WorkflowStartSieve;
 import lombok.extern.slf4j.Slf4j;
@@ -33,7 +34,8 @@ import lombok.extern.slf4j.Slf4j;
  * without end.</li>
  * </ul>
  * Before a row goes, the workflow aggregate has its say where the application asked for that
- * (<code>vanillabp.delivery.keep-workflow-start-while-aggregate-exists</code>).
+ * (<code>vanillabp.delivery.keep-workflow-start-while-aggregate-exists</code>). An aggregate which
+ * exists keeps the row, and it is asked again after {@link #ASK_THE_AGGREGATE_AGAIN_AFTER}.
  * <p>
  * <strong>Only while the application is up.</strong> While it starts or stops, an adapter or a
  * process may be missing which belongs to it, and a missing one must not look like one which is
@@ -43,8 +45,10 @@ import lombok.extern.slf4j.Slf4j;
  * it moves the moment the row was last seen, and only one node can do that. So one node asks. If
  * it stops before it has the answer, the question comes again later.
  * <p>
- * <strong>A BPMS which does not answer.</strong> It is asked once per run. The other rows of its
- * adapter are put off without a question, so they do not hold up the rows of the others.
+ * <strong>A BPMS which does not answer.</strong> After {@link #FAILURES_WHICH_END_THE_QUESTIONS}
+ * failures in a row, its adapter is not asked any more in this run, and the other rows of the
+ * adapter are put off without a question. So they do not hold up the rows of the others. One row
+ * whose question always fails ends nothing. It comes after the rows which were put off with it.
  * <p>
  * See {@code DECISIONS.pending/the-row-of-a-started-workflow-is-kept-from-its-end.md}.
  */
@@ -59,14 +63,32 @@ public class ExpiredWorkflowStarts {
   static final Duration ASK_AGAIN_AFTER = Duration.ofDays(1);
 
   /**
+   * How long a row waits which its workflow aggregate keeps, or the period where that is shorter.
+   * Each look costs a read of the application's own database, and an aggregate which exists today
+   * mostly exists tomorrow. A day would ask seven times as often for nothing. A whole period would
+   * keep the row for another month after the aggregate is gone.
+   */
+  static final Duration ASK_THE_AGGREGATE_AGAIN_AFTER = Duration.ofDays(7);
+
+  /**
+   * After how many failures in a row an adapter is not asked any more in a run. One failure may
+   * be about one workflow only. A BPMS which is down costs this many requests per run.
+   */
+  static final int FAILURES_WHICH_END_THE_QUESTIONS = 3;
+
+  /**
    * How many rows of each kind one run looks at. A row may cost a request to the BPMS or a read
-   * of the application's own database. The next run goes on where this one stopped.
+   * of the application's own database. Every row a run looked at is deleted or due later than
+   * before. So the next run goes on where this one stopped, and no row can hold up the ones after
+   * it.
    */
   static final int ROWS_PER_RUN = 1000;
 
   private final Supplier<PhaseTwoRouter> router;
 
   private final WorkflowStartSieve sieve;
+
+  private final int rowsPerRun;
 
   /**
    * Built by the platform integration, once per store.
@@ -81,8 +103,26 @@ public class ExpiredWorkflowStarts {
       final Supplier<PhaseTwoRouter> router,
       final WorkflowStartSieve sieve) {
 
+    this(router, sieve, ROWS_PER_RUN);
+
+  }
+
+  /**
+   * The same with a limit of its own. A test hands in a small one, so it does not have to write a
+   * thousand rows.
+   *
+   * @param router Where the process services are collected
+   * @param sieve The question whether the workflow aggregate still exists, or <code>null</code>
+   * @param rowsPerRun How many rows of each kind one run looks at
+   */
+  public ExpiredWorkflowStarts(
+      final Supplier<PhaseTwoRouter> router,
+      final WorkflowStartSieve sieve,
+      final int rowsPerRun) {
+
     this.router = router;
     this.sieve = sieve;
+    this.rowsPerRun = rowsPerRun;
 
   }
 
@@ -106,9 +146,9 @@ public class ExpiredWorkflowStarts {
       return deleted;
     }
     final var seenBefore = Instant.now().minus(period);
-    final var cannotAnswer = new HashSet<String>();
-    for (final var row : rows.expiredWorkflowStarts(seenBefore, false, ROWS_PER_RUN)) {
-      deleted += judge(rows, row, period, seenBefore, cannotAnswer);
+    final var failures = new HashMap<String, Integer>();
+    for (final var row : rows.expiredWorkflowStarts(seenBefore, false, rowsPerRun)) {
+      deleted += judge(rows, row, period, seenBefore, failures);
     }
     return deleted;
 
@@ -134,28 +174,71 @@ public class ExpiredWorkflowStarts {
     final var seenBefore = Instant.now().minus(period);
     return sieve == null
         ? rows.deleteEndedWorkflowStarts(seenBefore)
-        : deleteWhatTheSieveLetsGo(rows, seenBefore);
+        : deleteWhatTheSieveLetsGo(rows, period, seenBefore);
 
   }
 
   private int deleteWhatTheSieveLetsGo(
       final WorkflowStartRows rows,
+      final Duration period,
       final Instant seenBefore) {
 
     var deleted = 0;
-    for (final var row : rows.expiredWorkflowStarts(seenBefore, true, ROWS_PER_RUN)) {
-      if (Boolean.TRUE.equals(sieve.mayBeDeleted(row))) {
-        deleted += rows.deleteWorkflowStart(row);
-      }
+    for (final var row : rows.expiredWorkflowStarts(seenBefore, true, rowsPerRun)) {
+      deleted += deleteUnlessTheAggregateKeepsIt(rows, row, period, seenBefore);
     }
     return deleted;
 
   }
 
   /**
+   * Deletes a row, or puts it off where the workflow aggregate keeps it. The row stays as it is
+   * apart from that, the end of its workflow included.
+   *
+   * @return The number of rows deleted
+   */
+  private int deleteUnlessTheAggregateKeepsIt(
+      final WorkflowStartRows rows,
+      final TaskDelivery row,
+      final Duration period,
+      final Instant seenBefore) {
+
+    if (theAggregateLetsItGo(row)) {
+      return rows.deleteWorkflowStart(row);
+    }
+    dueAgain(rows, row, seenBefore.plus(theShorterOf(ASK_THE_AGGREGATE_AGAIN_AFTER, period)));
+    return 0;
+
+  }
+
+  private static Duration theShorterOf(
+      final Duration wait,
+      final Duration period) {
+
+    return wait.compareTo(period) < 0
+        ? wait
+        : period;
+
+  }
+
+  /**
+   * Moves a row to another moment, whatever moment it has now.
+   *
+   * @param seenAt The row is due one period after this moment
+   */
+  private static void dueAgain(
+      final WorkflowStartRows rows,
+      final TaskDelivery row,
+      final Instant seenAt) {
+
+    rows.workflowStartSeen(row, Instant.now().plusSeconds(1), seenAt);
+
+  }
+
+  /**
    * Decides about one row whose period passed and which knows of no end.
    *
-   * @param cannotAnswer The adapters which could not answer in this run. This method adds to it
+   * @param failures How often each adapter failed to answer in a row, in this run
    * @return The number of rows deleted
    */
   private int judge(
@@ -163,24 +246,21 @@ public class ExpiredWorkflowStarts {
       final TaskDelivery row,
       final Duration period,
       final Instant seenBefore,
-      final Set<String> cannotAnswer) {
+      final Map<String, Integer> failures) {
 
     if (holdsAnOpenTask(rows, row)) {
       rows.workflowStartSeen(row, seenBefore, Instant.now());
       return 0;
     }
     // from here on this row is due again only after a while, whatever happens to the question
-    final var askAgainAfter = ASK_AGAIN_AFTER.compareTo(period) < 0
-        ? ASK_AGAIN_AFTER
-        : period;
+    final var askAgainAfter = theShorterOf(ASK_AGAIN_AFTER, period);
     if (!rows.workflowStartSeen(row, seenBefore, seenBefore.plus(askAgainAfter))) {
       // another node looks at it, or the row changed meanwhile
       return 0;
     }
-    return switch (answerAbout(row, cannotAnswer)) {
+    return switch (answerAbout(row, failures)) {
       case RUNS -> {
-        final var now = Instant.now();
-        rows.workflowStartSeen(row, now.plusSeconds(1), now);
+        dueAgain(rows, row, Instant.now());
         yield 0;
       }
       case ENDED -> {
@@ -196,10 +276,14 @@ public class ExpiredWorkflowStarts {
         yield 0;
       }
       // the row was last seen a period ago, so its workflow started at least that long ago
-      case NOBODY_CAN_EVER_ANSWER -> theAggregateLetsItGo(row)
-          ? rows.deleteWorkflowStart(row)
-          : 0;
-      case NO_ANSWER_NOW -> 0;
+      case NOBODY_CAN_EVER_ANSWER -> deleteUnlessTheAggregateKeepsIt(rows, row, period, seenBefore);
+      case NO_ANSWER_NOW -> {
+        // a little later than the rows nobody was asked about in this run. All of them wait for the
+        // same day. If this one fails again, it must not come first again and hold them up
+        dueAgain(rows, row, seenBefore.plus(askAgainAfter).plus(askAgainAfter.dividedBy(24)));
+        yield 0;
+      }
+      case NOT_ASKED -> 0;
     };
 
   }
@@ -250,8 +334,11 @@ public class ExpiredWorkflowStarts {
     /** The BPMS answered, and it does not know the workflow. */
     UNKNOWN,
 
-    /** The BPMS did not respond. It may do so later. */
+    /** The BPMS was asked and did not respond. It may do so later. */
     NO_ANSWER_NOW,
+
+    /** The adapter failed too often in this run, or the application is not up. */
+    NOT_ASKED,
 
     /** There is nobody to ask, today or on any other day. */
     NOBODY_CAN_EVER_ANSWER
@@ -277,14 +364,12 @@ public class ExpiredWorkflowStarts {
 
   private Answer answerAbout(
       final TaskDelivery row,
-      final Set<String> cannotAnswer) {
+      final Map<String, Integer> failures) {
 
-    if (cannotAnswer.contains(row.adapterId())) {
-      return Answer.NO_ANSWER_NOW;
-    }
     final var application = applicationWhichIsUp();
-    if (application == null) {
-      return Answer.NO_ANSWER_NOW;
+    if ((application == null) || (failures
+        .getOrDefault(row.adapterId(), 0) >= FAILURES_WHICH_END_THE_QUESTIONS)) {
+      return Answer.NOT_ASKED;
     }
     final var processService = application.processServiceOf(row.workflowModuleId(), row.bpmnProcessId());
     if (processService == null) {
@@ -295,40 +380,40 @@ public class ExpiredWorkflowStarts {
       if (awareness == null) {
         return Answer.NOBODY_CAN_EVER_ANSWER;
       }
+      if (awareness != WorkflowAwareness.BPMS_UNAVAILABLE) {
+        failures.remove(row.adapterId());
+      }
       return switch (awareness) {
         case ACTIVE -> Answer.RUNS;
         case COMPLETED -> Answer.ENDED;
         case UNKNOWN_TO_BPMS -> Answer.UNKNOWN;
-        case BPMS_UNAVAILABLE -> {
-          putOff(row, cannotAnswer, null);
-          yield Answer.NO_ANSWER_NOW;
-        }
+        case BPMS_UNAVAILABLE -> noAnswer(row, failures, null);
       };
     } catch (final RuntimeException e) {
-      putOff(row, cannotAnswer, e);
-      return Answer.NO_ANSWER_NOW;
+      return noAnswer(row, failures, e);
     }
 
   }
 
-  private static void putOff(
+  private static Answer noAnswer(
       final TaskDelivery row,
-      final Set<String> cannotAnswer,
+      final Map<String, Integer> failures,
       final RuntimeException failure) {
 
-    cannotAnswer.add(row.adapterId());
+    failures.merge(row.adapterId(), 1, Integer::sum);
     // nobody has to act on it. The row stays, and an unreachable BPMS is reported by everything
     // else which needs it
     log
         .debug(
             "Adapter '{}' could not say whether workflow '{}' of aggregate '{}' (BPMN process '{}' of workflow "
-                + "module '{}') still runs - the rows about its started workflows stay, and it is asked again later",
+                + "module '{}') still runs - the row about its start stays, and it is asked again later",
             row.adapterId(),
             row.workflowId(),
             row.workflowAggregateId(),
             row.bpmnProcessId(),
             row.workflowModuleId(),
             failure);
+    return Answer.NO_ANSWER_NOW;
 
   }
 

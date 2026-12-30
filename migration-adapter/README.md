@@ -2125,7 +2125,8 @@ VanillaBP learns the end in one of these ways, and then it never asks the BPMS a
 - An extension which listens at the BPMS itself reports it through `WorkflowElection#reportWorkflowEnd`.
 
 A short workflow may end while its start is still being dispatched. Then there is no row yet.
-`MigrationProcessService` keeps the end until the dispatch is over and writes it then.
+`MigrationProcessService` keeps the end until the dispatch of the start is over and writes it then.
+Another operation on the same aggregate may be dispatched meanwhile. It does not end that wait.
 
 Without a known end, `ExpiredWorkflowStarts` judges the row once its period passed. An open task in the
 log proves that the workflow runs. Otherwise the adapter of the row is asked with the id of the
@@ -2143,8 +2144,12 @@ The cleanup runs on every node, once an hour and only where something was record
 application starts, only the part runs which asks no BPMS, because no adapter is ready then. The first
 run which may ask follows five minutes later. Before a node asks
 about a row it moves `LAST_SEEN_AT`, under the condition that nobody else did. So one node asks. No
-connection and no transaction is open while the BPMS is asked. A BPMS which does not answer is asked
-once per run, and its other rows are put off for a day as well. One run looks at a thousand rows at most.
+connection and no transaction is open while the BPMS is asked. After three failures in
+a row, an adapter is not asked any more in this run, and its other rows are put off for a day without a
+question. One failure ends nothing, because it may be about one workflow only. A row whose question
+failed is due an hour after the rows put off with it. So a row which always fails cannot come first
+every day and hold up the others. One run looks at a thousand rows of each kind at most, and every row it
+looked at is deleted or due later than before. So the next run goes on with other rows.
 Every write names the id of the workflow, because the aggregate may have started a second one meanwhile.
 
 The last line exists so that such rows do not pile up. Most of them come from an adapter which was
@@ -2167,6 +2172,10 @@ aggregate or `null`. `vanillabp.delivery.keep-workflow-start-while-aggregate-exi
 question on. Then a row past its period is deleted only where the aggregate is gone.
 It comes on top of the period and the question to the BPMS. Where the BPMS does not know the workflow
 and the aggregate still exists, that moment counts as the end, so the BPMS is not asked again.
+A row the aggregate keeps is put off for a week, or for the period where that is shorter. Its end stays
+what it was. Without that, a thousand kept rows would be read by every run, and no younger row would
+ever be judged. A week is a middle way: each look costs a read of the application's database, and the row
+should not outlive its aggregate for long.
 
 - The path from a row to a persistence goes through
   `PhaseTwoRouter#processServiceOf(module, process)`. Both platforms register every process
@@ -2181,9 +2190,9 @@ and the aggregate still exists, that moment counts as the end, so the BPMS is no
   `UnsupportedOperationException`. If the cleanup read that as "the aggregate is gone", it would
   delete exactly the rows nobody can write again. This is said once per store, not once per run.
 - It is OFF by default, because it costs one read of the application's own database per expired
-  row. One run looks at a thousand rows at most, and the next hourly run goes on. What it kept is
-  kept, and what it deleted is gone.
-- What the store side costs: we measured on H2 in memory in October 2026, with every row expired.
+  row and week. One run looks at a thousand rows at most, and the next hourly run goes on with others.
+- What the store side costs: we measured on H2 in memory in October 2026, with every row expired. That
+  was before a kept row was put off, which costs one more update by primary key.
   The plain delete took 11 ms at 100 rows, 14 ms at 1000 and 67 ms at 10000. The pass with the
   sieve took 15 ms at 100, 22 ms at 1000 and 23 ms at 10000. The last one is the cap: it deleted
   1000 of the 10000 and left the rest to the next run. A pass which keeps everything is cheaper than

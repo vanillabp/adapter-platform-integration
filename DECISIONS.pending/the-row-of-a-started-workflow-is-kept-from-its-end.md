@@ -29,6 +29,14 @@ still keeps the row, and a reported end still counts from the end.
 "Not part of the application any more" is concluded only while the application is up. While it starts or
 stops, an adapter or a process may be missing which belongs to it. Then no row without an end is looked at.
 
+**No row holds up the ones after it.** One run looks at a limited number of rows, the oldest first. So
+every row it looked at is deleted or put off. A row its workflow aggregate keeps is put off for a week:
+each look costs a read of the application's database, and a whole period would keep the row for another
+month after the aggregate is gone. An adapter is not asked any more in a run after three failures in a
+row. Giving up after the first one was tried, and one row whose question always failed then held up every
+other row of its adapter. A row whose question failed is due a little after the ones put off with it, so
+it does not come first the next time.
+
 **No change of the schema.** `TASK_CLOSED_AT` was empty in such a row and holds the end now.
 `LAST_SEEN_AT` is what the period counts from, as before. `RECORDED_AT` stays the start of the workflow,
 because the re-dispatch of a start and extensions read it as that. So the rows of 2.0 take the same path.

@@ -2020,20 +2020,18 @@ public class MigrationProcessService<A> {
   }
 
   /**
-   * Says that a dispatch is over. Where it started a workflow which has ended meanwhile, the end
-   * is written into the row which the dispatch wrote. The router calls it after every dispatch,
-   * outside of the transaction it opened.
+   * Says that the dispatch of a start is over. Where the workflow has ended meanwhile, the end is
+   * written into the row which the dispatch wrote. The router calls it after the dispatch of an
+   * operation which starts a workflow, and after no other, outside of the transaction it opened.
    *
-   * @param workflowAggregateId The workflow aggregate of the dispatched call, or <code>null</code>
+   * @param workflowAggregateId The workflow aggregate of the dispatched call
    * @param succeeded Whether the dispatch wrote what it had to write
    */
-  void theDispatchIsOver(
+  void theStartIsDispatched(
       final String workflowAggregateId,
       final boolean succeeded) {
 
-    final var reported = workflowAggregateId == null
-        ? null
-        : startsBeingDispatched.remove(workflowAggregateId);
+    final var reported = startsBeingDispatched.remove(workflowAggregateId);
     final var end = reported == null
         ? null
         : reported.get();

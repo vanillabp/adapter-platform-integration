@@ -722,15 +722,17 @@ public class MongoTaskDeliveryLog implements TaskDeliveryLog, io.vanillabp.integ
       final Instant seenBefore,
       final Instant seenAt) {
 
+    final var asItWasRead = theStartOf(row.deliveryKey(), row.workflowId())
+        .and("lastSeenAt")
+        .lt(seenBefore)
+        .and("taskClosedAt");
     return mongoTemplate
         .updateFirst(
             Query
                 .query(
-                    theStartOf(row.deliveryKey(), row.workflowId())
-                        .and("taskClosedAt")
-                        .is(null)
-                        .and("lastSeenAt")
-                        .lt(seenBefore)),
+                    row.taskClosedAt() == null
+                        ? asItWasRead.is(null)
+                        : asItWasRead.ne(null)),
             Update.update("lastSeenAt", seenAt),
             TaskDeliveryDocument.class,
             collection)

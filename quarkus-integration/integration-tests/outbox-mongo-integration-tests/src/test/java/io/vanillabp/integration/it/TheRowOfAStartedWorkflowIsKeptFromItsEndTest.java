@@ -217,4 +217,26 @@ public class TheRowOfAStartedWorkflowIsKeptFromItsEndTest {
 
   }
 
+  @Test
+  @DisplayName("Rows the aggregate keeps do not hold up a younger one, whose aggregate is gone")
+  public void moreKeptRowsThanOneRunReads() throws Exception {
+
+    final var twoRowsPerRun = new io.vanillabp.integration.adapter.migration.delivery.ExpiredWorkflowStarts(
+        () -> null, row -> "9304".equals(row.workflowAggregateId()), 2);
+    for (final var aggregateId : List.of("9301", "9302", "9303", "9304")) {
+      startedLongAgo(aggregateId);
+      deliveryLog
+          .recordWorkflowEnd(
+              MODULE, PROCESS, aggregateId, "instance-of-%s".formatted(aggregateId), LONG_AGO
+                  .plusSeconds(Long.parseLong(aggregateId)));
+    }
+
+    assertEquals(0, twoRowsPerRun.cleanUp(deliveryLog, Duration.ofDays(30)));
+    assertEquals(1, twoRowsPerRun.cleanUp(deliveryLog, Duration.ofDays(30)));
+
+    assertNull(rowOf("9304"));
+    assertEquals(LONG_AGO.plusSeconds(9301), rowOf("9301").taskClosedAt(), "the end of the workflow stays known");
+
+  }
+
 }

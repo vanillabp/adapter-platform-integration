@@ -371,24 +371,127 @@ public class TheRowOfAStartedWorkflowIsKeptFromItsEndTest {
   }
 
   @Test
-  @DisplayName("An unreachable BPMS deletes nothing, is asked once per run, and does not hold up the others")
+  @DisplayName("An unreachable BPMS deletes nothing, is asked three times per run, and does not hold up the others")
   public void anUnreachableBpms() {
 
-    started(ADAPTER, "1", "a", LONG_AGO);
-    started(ADAPTER, "2", "b", LONG_AGO.plusSeconds(1));
-    started("c7", "3", "c", LONG_AGO.plusSeconds(2));
+    for (var number = 1; number <= 5; number++) {
+      started(ADAPTER, "of-c8-%d".formatted(number), "c8-%d".formatted(number), LONG_AGO.plusSeconds(number));
+    }
+    started("c7", "of-c7", "c", LONG_AGO.plusSeconds(6));
     bpms.answer = () -> {
       throw new IllegalStateException("connection refused");
     };
 
     assertEquals(1, cleanUp());
 
-    assertEquals("a", rowOf("1").workflowId());
-    assertEquals("b", rowOf("2").workflowId());
-    assertNull(rowOf("3"), "the other BPMS answered");
-    assertEquals(1, bpms.askedAbout.size());
+    for (var number = 1; number <= 5; number++) {
+      assertEquals("c8-%d".formatted(number), rowOf("of-c8-%d".formatted(number)).workflowId());
+    }
+    assertNull(rowOf("of-c7"), "the other BPMS answered");
+    assertEquals(List.of("c8-1", "c8-2", "c8-3"), bpms.askedAbout);
     assertFalse(isDueAgainWithin(Duration.ofHours(23)));
     assertTrue(isDueAgainWithin(Duration.ofHours(25)), "and the question comes again after a day");
+
+  }
+
+  /** One run on the next day. Moving the period by the time in between is the same as waiting. */
+  private int cleanUpADayLater() {
+
+    return new ExpiredWorkflowStarts(() -> router, null).cleanUp(store, PERIOD.minus(Duration.ofHours(25)));
+
+  }
+
+  @Test
+  @DisplayName("One row whose question always fails does not put off the rows after it")
+  public void oneBadRow() {
+
+    started(ADAPTER, "bad", "bad", LONG_AGO);
+    for (var number = 1; number <= 5; number++) {
+      started(ADAPTER, "good-%d".formatted(number), "good-%d".formatted(number), LONG_AGO.plusSeconds(number));
+    }
+    bpms.answer = () -> "bad".equals(bpms.askedAbout.getLast())
+        ? WorkflowAwareness.BPMS_UNAVAILABLE
+        : WorkflowAwareness.UNKNOWN_TO_BPMS;
+
+    assertEquals(5, cleanUp());
+    assertEquals("bad", rowOf("bad").workflowId());
+
+  }
+
+  @Test
+  @DisplayName("Rows whose question always fails do not come first the next time, however many they are")
+  public void manyBadRows() {
+
+    for (var number = 1; number <= 4; number++) {
+      started(ADAPTER, "bad-%d".formatted(number), "bad-%d".formatted(number), LONG_AGO.plusSeconds(number));
+    }
+    started(ADAPTER, "good", "good", LONG_AGO.plusSeconds(10));
+    bpms.answer = () -> bpms.askedAbout.getLast().startsWith("bad")
+        ? WorkflowAwareness.BPMS_UNAVAILABLE
+        : WorkflowAwareness.UNKNOWN_TO_BPMS;
+
+    assertEquals(0, cleanUp());
+    assertEquals(List.of("bad-1", "bad-2", "bad-3"), bpms.askedAbout);
+
+    bpms.askedAbout.clear();
+    assertEquals(1, cleanUpADayLater());
+    assertNull(rowOf("good"), "three rows which fail came first again");
+
+  }
+
+  @Test
+  @DisplayName("An answer starts the count of failures again")
+  public void anAnswerStartsTheCountAgain() {
+
+    for (final var workflow : List.of("bad-1", "bad-2", "good-1", "bad-3", "bad-4", "good-2", "bad-5")) {
+      started(ADAPTER, workflow, workflow, LONG_AGO.plusSeconds(rowsOfThoseLeft()));
+    }
+    bpms.answer = () -> bpms.askedAbout.getLast().startsWith("bad")
+        ? WorkflowAwareness.BPMS_UNAVAILABLE
+        : WorkflowAwareness.ACTIVE;
+
+    cleanUp();
+
+    assertEquals(7, bpms.askedAbout.size());
+
+  }
+
+  @Test
+  @DisplayName("Rows the aggregate keeps do not hold up a younger one, whose aggregate is gone")
+  public void moreKeptRowsThanOneRunReads() {
+
+    final var limit = 3;
+    final var askedAboutTheAggregate = new LinkedList<String>();
+    final var testee = new ExpiredWorkflowStarts(() -> router, row -> {
+      askedAboutTheAggregate.add(row.workflowAggregateId());
+      return "gone".equals(row.workflowAggregateId());
+    }, limit);
+    for (var number = 1; number <= limit + 1; number++) {
+      final var aggregateId = "kept-%d".formatted(number);
+      started(ADAPTER, aggregateId, aggregateId, LONG_AGO);
+      store.recordWorkflowEnd(MODULE, PROCESS, aggregateId, aggregateId, LONG_AGO.plusSeconds(number));
+    }
+    started(ADAPTER, "gone", "gone", LONG_AGO);
+    store.recordWorkflowEnd(MODULE, PROCESS, "gone", "gone", LONG_AGO.plusSeconds(60));
+
+    assertEquals(0, testee.cleanUp(store, PERIOD));
+    assertEquals(1, testee.cleanUp(store, PERIOD), "the second run looked at the same rows again");
+    assertEquals(0, testee.cleanUp(store, PERIOD));
+
+    assertNull(rowOf("gone"));
+    assertEquals(5, askedAboutTheAggregate.size(), "each look costs a read of the application's database");
+    for (var number = 1; number <= limit + 1; number++) {
+      assertEquals(
+          LONG_AGO.plusSeconds(number),
+          rowOf("kept-%d".formatted(number)).taskClosedAt(),
+          "the end of the workflow stays known");
+    }
+    assertEquals(List.of(), bpms.askedAbout);
+    // the aggregate is asked again after a week
+    assertTrue(store.expiredWorkflowStarts(Instant.now().minus(PERIOD).plus(Duration.ofDays(6)), true, 10).isEmpty());
+    assertEquals(
+        limit + 1,
+        store.expiredWorkflowStarts(Instant.now().minus(PERIOD).plus(Duration.ofDays(8)), true, 10).size());
 
   }
 
@@ -580,7 +683,10 @@ public class TheRowOfAStartedWorkflowIsKeptFromItsEndTest {
     store.recordWorkflowEnd(MODULE, PROCESS, "ended", "b", LONG_AGO);
     assertEquals(0, cleanUp(row -> null));
     assertEquals("b", rowOf("ended").workflowId());
-    assertEquals(1, cleanUp(row -> true));
+    // the aggregate is asked again after a week. Moving the period is the same as waiting
+    assertEquals(
+        1,
+        new ExpiredWorkflowStarts(() -> router, row -> true).cleanUp(store, PERIOD.minus(Duration.ofDays(8))));
     assertEquals(1, bpms.askedAbout.size());
 
   }
@@ -699,6 +805,29 @@ public class TheRowOfAStartedWorkflowIsKeptFromItsEndTest {
                 .of(PhaseOperation.START_WORKFLOW, MODULE, PROCESS, AGGREGATE, ADAPTER, Map.of()));
 
     assertEquals(WORKFLOW, rowOf(AGGREGATE).workflowId());
+    assertTrue(rowOf(AGGREGATE).taskClosedAt() != null, "the end was lost, so the BPMS would be asked");
+
+  }
+
+  @Test
+  @DisplayName("Another operation on the aggregate which is dispatched meanwhile does not lose the end")
+  public void anotherOperationWhileTheWorkflowIsStarted() {
+
+    final var other = PhaseOperation.extensionOperation("test:OTHER").build();
+    router.getOperations().register(other, (
+        call,
+        previouslyAttempted) -> {
+    });
+    bpms.whileStarting = () -> {
+      router.dispatch(PhaseTwoCall.of(other, MODULE, PROCESS, AGGREGATE, null, Map.of()));
+      registry().workflowEnded(MODULE, PROCESS, theEnd(null, true, Instant.now()));
+    };
+
+    router
+        .dispatch(
+            PhaseTwoCall
+                .of(PhaseOperation.START_WORKFLOW, MODULE, PROCESS, AGGREGATE, ADAPTER, Map.of()));
+
     assertTrue(rowOf(AGGREGATE).taskClosedAt() != null, "the end was lost, so the BPMS would be asked");
 
   }
