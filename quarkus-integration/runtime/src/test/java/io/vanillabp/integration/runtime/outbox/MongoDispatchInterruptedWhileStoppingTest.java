@@ -232,8 +232,8 @@ public class MongoDispatchInterruptedWhileStoppingTest {
     }
 
     final var line = lineAbout(entry, "because this node is stopping");
-    // A stop is the ordinary case, so it is logged the way a stop is logged elsewhere.
-    assertEquals(Level.INFO, line.getLevel());
+    // A stop is the ordinary case, and nobody has to do anything about it.
+    assertEquals(Level.FINE, line.getLevel());
     assertTrue(line.getMessage().contains("was interrupted"), line.getMessage());
     assertTrue(
         line.getMessage().contains("dispatched once its lease runs out"),

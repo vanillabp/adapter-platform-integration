@@ -3,12 +3,15 @@ package io.vanillabp.integration.adapter.migration.processservice;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import io.vanillabp.integration.adapter.migration.observability.CoreStep;
 import io.vanillabp.integration.spi.PhaseOperation;
 import io.vanillabp.integration.spi.PhaseOperationDispatch;
 import io.vanillabp.integration.spi.PhaseOperationRegistry;
 import io.vanillabp.integration.spi.PhaseTwoCall;
 import io.vanillabp.integration.spi.PhaseTwoOutbox;
 import io.vanillabp.integration.spi.TransactionRunner;
+import io.vanillabp.integration.spi.observability.DebugTrail;
+import io.vanillabp.integration.spi.observability.LogContext;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -287,13 +290,33 @@ public final class PhaseTwoRouter {
     metrics.outboxDispatchStarted(call.operation(), previouslyAttempted);
     // whatever the dispatch logs (and a broken BPMS connection logs a lot) names the
     // workflow it belongs to, exactly like a task delivery does
-    try (var ignored = io.vanillabp.integration.adapter.migration.observability.DeliveryMdc
-        .ofPhaseTwoDispatch(
-            call.adapterId(),
+    try (var ignored = LogContext
+        .open(
+            call.operation(),
             call.workflowModuleId(),
             call.bpmnProcessId(),
-            call.workflowAggregateId())) {
-      dispatchRepeatingACollision(dispatch, call, previouslyAttempted, runner);
+            call.workflowAggregateId())
+        .with(LogContext.ADAPTER, call.adapterId())
+        .with(LogContext.TASK_ID, call.args().get(PhaseTwoCall.ARG_TASK_ID))) {
+      final var activationId = call.args().get(PhaseTwoCall.ARG_ACTIVATION_ID);
+      DebugTrail
+          .step(
+              CoreStep.DISPATCHED_FROM_OUTBOX,
+              "{}{}",
+              previouslyAttempted
+                  ? "an attempt before this one did not finish"
+                  : "the first attempt",
+              activationId == null
+                  ? ""
+                  : ", planned by activation '%s'".formatted(activationId));
+      try {
+        dispatchRepeatingACollision(dispatch, call, previouslyAttempted, runner);
+      } catch (final RuntimeException e) {
+        // the class of the failure and not its message. A BPMS may repeat a value of the
+        // application in its answer. The store logs the failure itself
+        DebugTrail.step(CoreStep.DISPATCH_FAILED, "{}", e.getClass().getName());
+        throw e;
+      }
     } catch (final RuntimeException e) {
       metrics
           .outboxDispatchFailed(

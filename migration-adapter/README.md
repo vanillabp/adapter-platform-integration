@@ -752,7 +752,7 @@ sequenceDiagram
   DS->>AD: processVersionCatalogOf(module, process)  [per id declared but not deployed, null = cannot say]
   DS->>WT: validateNoUnwiredWorkflowTaskMethods(module)
   DS->>WT: resolveProcessVersions(module)
-  DS->>WT: reportExtensionHandlerWiring(module)  [INFO naming the handler methods of every extension]
+  DS->>WT: reportExtensionHandlerWiring(module)  [DEBUG line naming the handler methods of every extension]
   Note over DS: failure → deployment-failure policy: fail | warn (non-first-priority only)
   P->>DS: application ready
   DS->>AD: startWorkflowProcessing(module, PC)  — every adapter of the union
@@ -4636,10 +4636,14 @@ repeated per BPMS.
   answers "does this happen often?", which is the question people ask the second time such an
   incident shows up. `MigrationProcessServiceTest` holds the wording of the refusal, its facts and
   the counting.
-- `DeliveryMdc` is a `try`-with-resources which remembers the previous values of its six keys and
-  puts them back. So a thread which the application uses for other work is handed back unchanged.
-  It is used around the task delivery and around the phase-two dispatch in `PhaseTwoRouter`. That is
-  where a broken BPMS connection does its logging.
+- `LogContext` of the integration SPI is a `try`-with-resources which remembers the previous values
+  of its keys and puts them back. So a thread which the application uses for other work is handed
+  back unchanged. It is opened around everything which reaches the core from outside: every delivery
+  in `WorkflowTaskRegistry`, every call of the `ProcessService` in `MigrationProcessService#execute`,
+  and every phase-two dispatch in `PhaseTwoRouter`. What the core learns on the way (the generated id
+  of an aggregate, the elected adapter, the BPMS's own id of the workflow) is added when it is known.
+  The keys and the DEBUG lines are described in
+  [the trail of an action](#the-trail-of-an-action).
 - Health is `AdapterDeploymentService#checkHealth()`, which defaults to `null`. Absent is honest.
   `UP` would be a claim nobody checked. And an adapter written before this existed keeps working.
   `AdapterHealthReport` collects the answers. It turns a thrown exception into `DOWN`, because a
@@ -4679,9 +4683,57 @@ repeated per BPMS.
 
 `MicrometerVanillaBpMetricsTest` holds the counting, the tags, the two outbox meters above and the
 records dropped while no registry is bound. `AdapterHealthReportTest` holds the health verdicts,
-including `unconfiguredAdapterDoesNotDragTheApplicationDown`. `DeliveryMdcTest` holds that the keys
+including `unconfiguredAdapterDoesNotDragTheApplicationDown`. `LogContextTest` holds that the keys
 are put back afterwards. `ObservabilityTest` and `OutboxMetricsTest` run all of it through a booted
 application per platform.
+
+### The trail of an action
+
+VanillaBP writes nothing at INFO during normal work. With DEBUG on, a reader follows one action from
+user code to the BPMS, or from the BPMS to user code and back. The rule for contributors is in
+[`CONTRIBUTING.md`](../CONTRIBUTING.md#nothing-at-info-during-normal-work), and the decision is
+`DECISIONS.pending/vanillabp-says-nothing-at-info-during-normal-work.md`.
+
+`DebugTrail` in the integration SPI writes the lines, all of them to the logger `io.vanillabp.trail`.
+Each line starts with the name of its step and ends with the values of `LogContext`. So it names its
+workflow also where the log pattern does not print the MDC (mapped diagnostic context). The core's
+steps are the enum `CoreStep`. The steps between an adapter and its BPMS are `BpmsStep` of the
+integration SPI, and only the adapter can write them. Both are listed here in the order of a run:
+
+| From user code to the BPMS |          Written by           |   From the BPMS to user code and back    | Written by |
+|----------------------------|-------------------------------|------------------------------------------|------------|
+| `CALLED_BY_APPLICATION`    | core                          | `RECEIVED_FROM_BPMS`                     | adapter    |
+| `AGGREGATE_SAVED`          | core                          | `DELIVERED_BY_ADAPTER`                   | core       |
+| `BPMS_ELECTED`             | core                          | `AGGREGATE_LOADED`                       | core       |
+| `CHECKED_BY_ADAPTER`       | core                          | `CALLING_USER_CODE`                      | core       |
+| `PLANNED_IN_OUTBOX`        | core, still before the commit | `USER_CODE_RETURNED` / `USER_CODE_THREW` | core       |
+| `DISPATCHED_FROM_OUTBOX`   | core, after the commit        | `AGGREGATE_SAVED`                        | core       |
+| `BPMS_ELECTED`             | core, not for a start         | `ADAPTER_ANSWERED`                       | core       |
+| `HANDED_TO_ADAPTER`        | core                          | `HANDED_BACK_TO_BPMS`                    | adapter    |
+| `CALLING_BPMS`             | adapter                       | `BPMS_ANSWERED` / `BPMS_REFUSED`         | adapter    |
+| `BPMS_ANSWERED`            | adapter                       |                                          |            |
+| `ADAPTER_RETURNED`         | core                          |                                          |            |
+
+Other endings have a step of their own: `CALL_FAILED`, `BPMS_REFUSED`, `DISPATCH_FAILED` and
+`DISPATCH_SKIPPED` on the way out, `DELIVERY_SKIPPED`, `ANSWERED_FROM_RECORD` and `DELIVERY_FAILED` on
+the way in.
+
+A line names ids and names only. A value of the aggregate or of a process variable may be personal
+data. That is why the item of a multi-instance element is described by its type, and a failure by the
+class of its exception. The iteration is in the context wherever the deployed model says that the task
+iterates, or where the process is called by another one. Everywhere else the adapter is asked only
+while somebody reads the trail, because an embedded engine may have to query its database for the
+answer. Where the model names an element and the BPMS tells nothing about it, the line says that too.
+
+There is no key for the business key, because it is the id of the aggregate and nothing else (decision
+69 in the repository's DECISIONS.md). A synchronous engine may deliver the next task of a workflow
+inside the dispatch which completed the last one. So a delivery opens a context which inherits
+nothing. Only a call of the `ProcessService` keeps what is known about the task it is made from, and
+only where it is about the same workflow.
+
+`TheTrailToTheBpmsTest` and `TheTrailOfADeliveryTest` hold the order of the steps and their values, and
+that nothing louder than DEBUG is written, once per platform. `LogContextTest` and
+`TheIterationInTheLogContextTest` hold the context.
 
 ### Reading a metric must not cost anything
 

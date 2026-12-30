@@ -10,11 +10,15 @@ import org.slf4j.LoggerFactory;
 import io.vanillabp.integration.adapter.spi.AdapterDeploymentService;
 import io.vanillabp.integration.adapter.spi.BpmnParseException;
 import io.vanillabp.integration.adapter.spi.DmnDecisionIds;
+import io.vanillabp.integration.adapter.spi.observability.DeliveryLogContext;
 import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedContext;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartContext;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartResult;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskOutcome;
+import io.vanillabp.integration.spi.observability.BpmsStep;
+import io.vanillabp.integration.spi.observability.DebugTrail;
+import io.vanillabp.integration.spi.observability.LogContext;
 
 /**
  * The double's deployment service. There is one instance per configured adapter id. It
@@ -157,9 +161,13 @@ public class DummyDeploymentService implements AdapterDeploymentService<Object, 
 
     // An adapter registered without this collaborator reports nothing. The build of the
     // collaborators already warned about that.
-    collaborators
-        .workflowEndedInvoker()
-        .ifPresent(invoker -> invoker.workflowEnded(workflowModuleId, bpmnProcessId, context));
+    try (var logContext = DeliveryLogContext.ofEnd(workflowModuleId, bpmnProcessId, context)) {
+      DebugTrail.step(BpmsStep.RECEIVED_FROM_BPMS, "the workflow ended");
+      collaborators
+          .workflowEndedInvoker()
+          .ifPresent(invoker -> invoker.workflowEnded(workflowModuleId, bpmnProcessId, context));
+      DebugTrail.step(BpmsStep.HANDED_BACK_TO_BPMS, "the end is processed");
+    }
 
   }
 
@@ -238,12 +246,18 @@ public class DummyDeploymentService implements AdapterDeploymentService<Object, 
         workflowModuleId,
         context.getStartEventId());
 
-    return collaborators
+    final var invoker = collaborators
         .bpmsInitiatedStartInvoker()
         .orElseThrow(
             () -> new IllegalStateException(
-                "the dummy adapter '%s' was registered without a bpmsInitiatedStartInvoker".formatted(adapterId)))
-        .startWorkflowByBpms(workflowModuleId, bpmnProcessId, context);
+                "the dummy adapter '%s' was registered without a bpmsInitiatedStartInvoker".formatted(adapterId)));
+    try (var logContext = DeliveryLogContext.ofStart(workflowModuleId, bpmnProcessId, context)) {
+      DebugTrail.step(BpmsStep.RECEIVED_FROM_BPMS, "a workflow started");
+      final var started = invoker.startWorkflowByBpms(workflowModuleId, bpmnProcessId, context);
+      LogContext.add(LogContext.WORKFLOW_AGGREGATE_ID, started.workflowAggregateId());
+      DebugTrail.step(BpmsStep.HANDED_BACK_TO_BPMS, "the workflow is named");
+      return started;
+    }
 
   }
 
@@ -263,7 +277,22 @@ public class DummyDeploymentService implements AdapterDeploymentService<Object, 
 
     log.info("Dummy-Adapter[{}]: Invoking task '{}' of {}", adapterId, context.getTaskDefinition(), workflowModuleId);
 
-    return collaborators.workflowTaskInvoker().invokeWorkflowTask(workflowModuleId, bpmnProcessId, context);
+    try (var logContext = DeliveryLogContext.ofTask(workflowModuleId, bpmnProcessId, context)) {
+      DebugTrail.step(BpmsStep.RECEIVED_FROM_BPMS, "a task");
+      final WorkflowTaskOutcome outcome;
+      try {
+        outcome = collaborators.workflowTaskInvoker().invokeWorkflowTask(workflowModuleId, bpmnProcessId, context);
+      } catch (final RuntimeException e) {
+        DebugTrail
+            .step(
+                BpmsStep.HANDED_BACK_TO_BPMS,
+                "the task failed with {}, and the BPMS repeats it",
+                e.getClass().getName());
+        throw e;
+      }
+      DebugTrail.step(BpmsStep.HANDED_BACK_TO_BPMS, "{}", outcome.kind());
+      return outcome;
+    }
 
   }
 

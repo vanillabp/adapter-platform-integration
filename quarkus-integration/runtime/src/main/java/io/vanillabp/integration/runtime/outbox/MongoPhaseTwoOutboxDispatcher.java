@@ -705,7 +705,7 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
    * which picks it up dispatches it again once that lease runs out. This is the at-least-once
    * which the contract names. What differs is who has to do something. A node which is being
    * STOPPED is the ordinary case of {@code JdbcPhaseTwoOutboxDispatcher#reportTheEntryNoLaneTook}.
-   * It is logged at INFO. A stack trace there would send an operator looking for a fault where
+   * It is logged at DEBUG. A stack trace there would send an operator looking for a fault where
    * there was only a deployment. Everything else keeps the level it had.
    * <p>
    * The interrupt flag is set again before the line is written. The work of this lane is
@@ -720,7 +720,7 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
 
     if (AStoppingNode.isTheReasonFor(e)) {
       Thread.currentThread().interrupt();
-      log.info(
+      log.debug(
           "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' was "
               + "interrupted because this node is stopping - the outbox entry '{}' stays as it is and is "
               + "dispatched once its lease runs out",
@@ -944,7 +944,7 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
     if (!writeAsTheHolder(collection, entry, dueAgainWithoutCountingAt(now.plus(retryAfter), LastFailure.of(e)))) {
       return;
     }
-    log.info(
+    log.debug(
         "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' cannot "
             + "run yet - the outbox entry '{}' is dispatched again in {}, and it waits until {} at "
             + "most: {}",

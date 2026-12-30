@@ -10,6 +10,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -345,6 +346,41 @@ public class DeploymentService {
     warnAboutConfiguredWorkflowsUnknownToBpmnResources(workflowModuleIds, bpmnFilesByProcessId);
 
     workflowModuleIds.forEach(this::runModuleLevelChecks);
+
+    workflowModuleIds.forEach(workflowModuleId -> sayWhatWasDeployed(
+        workflowModuleId,
+        bpmnFilesByProcessId.getOrDefault(workflowModuleId, Map.of()).keySet()));
+
+  }
+
+  /**
+   * Says once per workflow module which BPMN processes went to which adapters. This is the
+   * summary of a start, and what a start has to say at INFO. Nothing at INFO follows during
+   * normal work. A module without a process has a warning of its own.
+   *
+   * @param workflowModuleId The workflow module
+   * @param bpmnProcessIds The executable processes found in its files
+   */
+  private void sayWhatWasDeployed(
+      final String workflowModuleId,
+      final Set<String> bpmnProcessIds) {
+
+    final var deployedTo = bpmsProcessingContexts.getOrDefault(workflowModuleId, List.of());
+    if (deployedTo.isEmpty()) {
+      return;
+    }
+    log.info(
+        "VanillaBP deployed workflow module '{}' to the adapter(s) {}: {}",
+        workflowModuleId,
+        deployedTo
+            .stream()
+            .map(deployment -> "'%s'".formatted(deployment.getDeploymentService().getAdapterId()))
+            .collect(java.util.stream.Collectors.joining(", ")),
+        bpmnProcessIds
+            .stream()
+            .sorted()
+            .map("'%s'"::formatted)
+            .collect(java.util.stream.Collectors.joining(", ")));
 
   }
 

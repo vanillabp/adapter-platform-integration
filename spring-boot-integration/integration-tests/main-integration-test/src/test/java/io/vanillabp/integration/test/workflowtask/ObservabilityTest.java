@@ -25,13 +25,13 @@ import io.vanillabp.bpmsdouble.springboot.DummyAdapterConfiguration;
 import io.vanillabp.bpmsdouble.springboot.DummyAdapterProcessServiceConfiguration;
 import io.vanillabp.integration.adapter.migration.config.MetricsProperties;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
-import io.vanillabp.integration.adapter.migration.observability.DeliveryMdc;
 import io.vanillabp.integration.adapter.migration.observability.MicrometerVanillaBpMetrics;
 import io.vanillabp.integration.adapter.migration.observability.VanillaBpMetrics;
 import io.vanillabp.integration.adapter.spi.health.AdapterHealth;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
 import io.vanillabp.integration.health.VanillaBpHealthIndicator;
 import io.vanillabp.integration.processservice.SpringBootMigrationAdapterAutoConfiguration;
+import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.integration.test.TestPersistenceConfiguration;
 import io.vanillabp.integration.test.TestPhaseTwoOutboxConfiguration;
 import io.vanillabp.integration.test.WorkflowModuleConfiguration;
@@ -286,19 +286,19 @@ public class ObservabilityTest {
         dummyAdapter.invokeTask(MODULE, PROCESS, context("recordMdc", "mdc-1"));
 
         final var during = TaskProcessingWorkflowService.MDC_DURING_TASK;
-        Assertions.assertEquals(ADAPTER, during.get(DeliveryMdc.ADAPTER));
-        Assertions.assertEquals(MODULE, during.get(DeliveryMdc.WORKFLOW_MODULE));
-        Assertions.assertEquals(PROCESS, during.get(DeliveryMdc.BPMN_PROCESS));
-        Assertions.assertEquals("mdc-1", during.get(DeliveryMdc.WORKFLOW_AGGREGATE_ID));
-        Assertions.assertEquals("recordMdc", during.get(DeliveryMdc.TASK_DEFINITION));
-        Assertions.assertEquals("delivery-mdc-1", during.get(DeliveryMdc.DELIVERY_ID));
+        Assertions.assertEquals(ADAPTER, during.get(LogContext.ADAPTER));
+        Assertions.assertEquals(MODULE, during.get(LogContext.WORKFLOW_MODULE));
+        Assertions.assertEquals(PROCESS, during.get(LogContext.BPMN_PROCESS));
+        Assertions.assertEquals("mdc-1", during.get(LogContext.WORKFLOW_AGGREGATE_ID));
+        Assertions.assertEquals("recordMdc", during.get(LogContext.TASK_DEFINITION));
+        Assertions.assertEquals("delivery-mdc-1", during.get(LogContext.DELIVERY_ID));
         Assertions
             .assertEquals(
                 "untouched",
                 during.get("application.own.key"),
                 "VanillaBP sets its own keys and touches nothing else");
 
-        DeliveryMdc.KEYS
+        LogContext.KEYS
             .forEach(key -> Assertions
                 .assertNull(
                     org.slf4j.MDC.get(key),
@@ -314,8 +314,8 @@ public class ObservabilityTest {
         Assertions
             .assertEquals(
                 "mdc-2",
-                TaskProcessingWorkflowService.MDC_DURING_TASK.get(DeliveryMdc.WORKFLOW_AGGREGATE_ID));
-        DeliveryMdc.KEYS
+                TaskProcessingWorkflowService.MDC_DURING_TASK.get(LogContext.WORKFLOW_AGGREGATE_ID));
+        LogContext.KEYS
             .forEach(key -> Assertions
                 .assertNull(
                     org.slf4j.MDC.get(key),

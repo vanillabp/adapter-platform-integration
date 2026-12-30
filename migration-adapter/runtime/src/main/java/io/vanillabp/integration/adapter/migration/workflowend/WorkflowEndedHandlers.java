@@ -10,9 +10,11 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.vanillabp.integration.adapter.migration.observability.CoreStep;
 import io.vanillabp.integration.adapter.migration.processservice.MigrationProcessService;
 import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedContext;
 import io.vanillabp.integration.spi.TransactionRunner;
+import io.vanillabp.integration.spi.observability.DebugTrail;
 
 /**
  * The <code>&#64;WorkflowEnded</code> methods of the application, per workflow module and
@@ -260,6 +262,9 @@ public class WorkflowEndedHandlers {
     final var recordedBefore = Instant.now();
 
     final var handler = handlerOf(processService, context);
+    if (handler == null) {
+      DebugTrail.step(CoreStep.DELIVERY_SKIPPED, "no @WorkflowEnded method wants this end");
+    }
     if ((handler == null) && !releaseRecords) {
       return;
     }
@@ -304,7 +309,7 @@ public class WorkflowEndedHandlers {
       // NOT an error. An application may delete the aggregate of a workflow which ended,
       // and a notification delivered again would find nothing either
       log
-          .info(
+          .debug(
               "The workflow aggregate '{}' of BPMN process '{}' (workflow module '{}') does not "
                   + "exist (any more) - the end of that workflow is not reported to '{}'",
               context.getWorkflowAggregateId(),
@@ -313,8 +318,13 @@ public class WorkflowEndedHandlers {
               handler.describe());
       return;
     }
+    final var aggregateClass = processService.getWorkflowAggregateClass().getName();
+    DebugTrail.step(CoreStep.AGGREGATE_LOADED, "'{}'", aggregateClass);
+    DebugTrail.step(CoreStep.CALLING_USER_CODE, "'{}'", handler.describe());
     handler.invoke(workflowAggregate, context);
+    DebugTrail.step(CoreStep.USER_CODE_RETURNED, "'{}'", handler.describe());
     processService.saveWorkflowAggregate(workflowAggregate);
+    DebugTrail.step(CoreStep.AGGREGATE_SAVED, "'{}'", aggregateClass);
 
   }
 

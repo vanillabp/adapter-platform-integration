@@ -1058,7 +1058,7 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
       final Entry entry) {
 
     log
-        .info(
+        .debug(
             "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' was not "
                 + "handed to a dispatch thread because this node is stopping - the outbox entry '{}' stays "
                 + "open and is dispatched once its lease runs out",
@@ -1651,7 +1651,7 @@ public class JdbcPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
     if (!rescheduleAt(entry, now.plus(retryAfter), rescheduleEntryWithoutCounting, LastFailure.of(e))) {
       return;
     }
-    log.info(
+    log.debug(
         "Phase two ({}) of BPMN process '{}' of workflow module '{}' for aggregate '{}' cannot "
             + "run yet - the outbox entry '{}' is dispatched again in {}, and it waits until {} at "
             + "most: {}",

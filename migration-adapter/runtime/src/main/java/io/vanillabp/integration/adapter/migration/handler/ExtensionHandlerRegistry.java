@@ -407,7 +407,7 @@ public class ExtensionHandlerRegistry implements ExtensionHandlers {
     // one formatted message and not placeholders. So a test on either platform reads the
     // line the way a developer does
     log
-        .info(
+        .debug(
             """
                 Extension '%s' serves BPMN process '%s' of workflow module '%s' with these @%s \
                 methods: %s. Of the keys an invocation offers, the first one a method serves wins; a \

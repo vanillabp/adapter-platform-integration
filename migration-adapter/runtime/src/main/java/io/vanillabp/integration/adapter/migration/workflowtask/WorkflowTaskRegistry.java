@@ -12,10 +12,12 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.vanillabp.integration.adapter.migration.observability.CoreStep;
 import io.vanillabp.integration.adapter.migration.processservice.BusinessKeyCheck;
 import io.vanillabp.integration.adapter.migration.processservice.MigrationProcessService;
 import io.vanillabp.integration.adapter.migration.workflowend.WorkflowEndedHandlers;
 import io.vanillabp.integration.adapter.migration.workflowstart.BpmsInitiatedStarts;
+import io.vanillabp.integration.adapter.spi.observability.DeliveryLogContext;
 import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedContext;
 import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedInvoker;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartContext;
@@ -24,6 +26,7 @@ import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartResu
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartSpec;
 import io.vanillabp.integration.adapter.spi.workflowtask.BpmnTaskSpec;
 import io.vanillabp.integration.adapter.spi.workflowtask.DeliveryOfAnUnknownWorkflowException;
+import io.vanillabp.integration.adapter.spi.workflowtask.MultiInstanceValue;
 import io.vanillabp.integration.adapter.spi.workflowtask.OpenTaskProbe;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskExistence;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
@@ -32,6 +35,8 @@ import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskOutcome;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskWiring;
 import io.vanillabp.integration.spi.TaskDelivery;
 import io.vanillabp.integration.spi.TransactionRunner;
+import io.vanillabp.integration.spi.observability.DebugTrail;
+import io.vanillabp.integration.spi.observability.LogContext;
 
 /**
  * The registry, owned by the core, of the annotated handler methods of the application,
@@ -1231,6 +1236,116 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
       final String bpmnProcessId,
       final TaskInvocationContext context) {
 
+    // opened here, because every delivery of every BPMS passes through. Whatever is logged
+    // until the adapter gets its answer names the workflow, a refusal included
+    final var iterations = iterationsAround(workflowModuleId, bpmnProcessId, context);
+    try (var ignored = DeliveryLogContext
+        .ofTask(workflowModuleId, bpmnProcessId, context)
+        .with(LogContext.MULTI_INSTANCE, iterations)) {
+      DebugTrail
+          .step(
+              CoreStep.DELIVERED_BY_ADAPTER,
+              "task event '{}' of element '{}', process version '{}'",
+              context.getTaskEvent(),
+              context.getBpmnElementId(),
+              context.getProcessVersion());
+      try {
+        return deliverTheTask(workflowModuleId, bpmnProcessId, context);
+      } catch (final RuntimeException | Error e) {
+        DebugTrail.step(CoreStep.DELIVERY_FAILED, "{}", e.getClass().getName());
+        throw e;
+      }
+    }
+
+  }
+
+  /**
+   * The iterations a delivered task runs in, for the logging context.
+   * <p>
+   * An adapter may have to ask its BPMS for them, and most tasks iterate nowhere. So they are
+   * asked for where the deployed model says that the task runs in a multi-instance element, where
+   * the process is called by another one which may iterate, and where somebody reads the trail.
+   * <p>
+   * An element of the model which the BPMS says nothing about is named as well. Then a reader
+   * sees that the iteration is unknown, and does not think that there is none.
+   *
+   * @param workflowModuleId The workflow module of the delivery
+   * @param bpmnProcessId The BPMN process of the delivery
+   * @param context What the adapter reports about the delivery
+   * @return The iterations in one line, <code>null</code> where the task runs in none
+   */
+  private String iterationsAround(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final TaskInvocationContext context) {
+
+    final var elementsOfTheModel = multiInstanceElementsOfTheModel(workflowModuleId, bpmnProcessId, context);
+    if (elementsOfTheModel.isEmpty() && !isACalledProcess(workflowModuleId, bpmnProcessId) && !DebugTrail.isOn()) {
+      return null;
+    }
+    final var iterations = new java.util.LinkedHashMap<String, MultiInstanceValue>(
+        DeliveryLogContext.iterationsOf(context));
+    elementsOfTheModel.forEach(elementId -> iterations.putIfAbsent(elementId, null));
+    return LogContext.describeIterations(iterations);
+
+  }
+
+  /**
+   * The multi-instance elements which the deployed model puts around a delivered task. A delivery
+   * of an older version of the process says nothing about this model, and the other way round. So
+   * the answer is empty there.
+   */
+  private java.util.Set<String> multiInstanceElementsOfTheModel(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final TaskInvocationContext context) {
+
+    final var tasks = tasksOfTheDeployedModel(context.getAdapterId(), workflowModuleId, bpmnProcessId);
+    if (tasks == null) {
+      return java.util.Set.of();
+    }
+    final var deployedVersion = context.getAdapterId() == null
+        ? null
+        : processVersions.deployedVersion(context.getAdapterId(), workflowModuleId, bpmnProcessId);
+    if ((deployedVersion != null) && (context.getProcessVersion() != null) && !deployedVersion
+        .equals(context.getProcessVersion())) {
+      return java.util.Set.of();
+    }
+    return tasks
+        .stream()
+        .filter(task -> task.multiInstanceElements() != null)
+        .filter(task -> context.getBpmnElementId() != null
+            ? context.getBpmnElementId().equals(task.activityId())
+            : sameWiring(task.taskDefinition(), context.getTaskDefinition()) || sameWiring(task.activityId(),
+                context.getTaskDefinition()))
+        .flatMap(task -> task.multiInstanceElements().stream())
+        .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+
+  }
+
+  /**
+   * The tasks of the model which an adapter wired in this start.
+   *
+   * @return The tasks, <code>null</code> where nothing was wired
+   */
+  private List<BpmnTaskSpec> tasksOfTheDeployedModel(
+      final String adapterId,
+      final String workflowModuleId,
+      final String bpmnProcessId) {
+
+    final var tasks = tasksOfDeployedModels.get(new DeployedModelKey(adapterId, workflowModuleId, bpmnProcessId));
+    return tasks != null
+        ? tasks
+        // an adapter which wired the model without naming itself
+        : tasksOfDeployedModels.get(new DeployedModelKey(null, workflowModuleId, bpmnProcessId));
+
+  }
+
+  private WorkflowTaskOutcome deliverTheTask(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final TaskInvocationContext context) {
+
     // asked before anything else is done with this delivery. A workflow which names itself
     // twice is not served, whichever method would have served it
     BusinessKeyCheck
@@ -1849,6 +1964,36 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
       final String bpmnProcessId,
       final BpmsInitiatedStartContext context) {
 
+    try (var ignored = DeliveryLogContext.ofStart(workflowModuleId, bpmnProcessId, context)) {
+      DebugTrail
+          .step(
+              CoreStep.DELIVERED_BY_ADAPTER,
+              "a workflow started at start event '{}' ({})",
+              context.getStartEventId(),
+              context.getKind());
+      try {
+        final var result = reportTheStart(workflowModuleId, bpmnProcessId, context);
+        LogContext.add(LogContext.WORKFLOW_AGGREGATE_ID, result.workflowAggregateId());
+        DebugTrail
+            .step(
+                CoreStep.ADAPTER_ANSWERED,
+                result.created()
+                    ? "the application built a workflow aggregate"
+                    : "the workflow aggregate exists already");
+        return result;
+      } catch (final RuntimeException | Error e) {
+        DebugTrail.step(CoreStep.DELIVERY_FAILED, "{}", e.getClass().getName());
+        throw e;
+      }
+    }
+
+  }
+
+  private BpmsInitiatedStartResult reportTheStart(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final BpmsInitiatedStartContext context) {
+
     final var entry = entries.get(new RegistryKey(workflowModuleId, bpmnProcessId));
     if ((entry == null) || (entry.processService == null)) {
       throw new io.vanillabp.integration.adapter.migration.workflowstart.RefusedStart(
@@ -1936,6 +2081,29 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
 
   @Override
   public void workflowEnded(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final WorkflowEndedContext context) {
+
+    try (var ignored = DeliveryLogContext.ofEnd(workflowModuleId, bpmnProcessId, context)) {
+      DebugTrail
+          .step(
+              CoreStep.DELIVERED_BY_ADAPTER,
+              "the workflow ended at end event '{}' ({})",
+              context.getEndEventId(),
+              context.getKind());
+      try {
+        reportTheEnd(workflowModuleId, bpmnProcessId, context);
+        DebugTrail.step(CoreStep.ADAPTER_ANSWERED, "the end is processed");
+      } catch (final RuntimeException | Error e) {
+        DebugTrail.step(CoreStep.DELIVERY_FAILED, "{}", e.getClass().getName());
+        throw e;
+      }
+    }
+
+  }
+
+  private void reportTheEnd(
       final String workflowModuleId,
       final String bpmnProcessId,
       final WorkflowEndedContext context) {
@@ -2585,11 +2753,7 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
       // nobody claimed the process, so no method is expected for it
       return Map.of();
     }
-    var tasks = tasksOfDeployedModels.get(new DeployedModelKey(adapterId, workflowModuleId, bpmnProcessId));
-    if (tasks == null) {
-      // an adapter which wired the model without naming itself
-      tasks = tasksOfDeployedModels.get(new DeployedModelKey(null, workflowModuleId, bpmnProcessId));
-    }
+    final var tasks = tasksOfTheDeployedModel(adapterId, workflowModuleId, bpmnProcessId);
     if (tasks == null) {
       return Map.of();
     }

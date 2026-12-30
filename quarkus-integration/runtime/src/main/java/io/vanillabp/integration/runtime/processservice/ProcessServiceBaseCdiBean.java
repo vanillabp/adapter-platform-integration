@@ -445,7 +445,7 @@ public abstract class ProcessServiceBaseCdiBean<A> extends ProcessServiceBase<A>
    */
   public void stopService() {
 
-    log.info("Stopping process service: {}", migrationProcessService.getWorkflowModuleId());
+    log.debug("Stopping process service: {}", migrationProcessService.getWorkflowModuleId());
 
   }
 

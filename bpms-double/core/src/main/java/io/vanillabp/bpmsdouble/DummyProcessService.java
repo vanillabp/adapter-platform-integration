@@ -9,6 +9,8 @@ import io.vanillabp.integration.adapter.spi.PhaseTwoRequest;
 import io.vanillabp.integration.adapter.spi.WorkflowAwareness;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
 import io.vanillabp.integration.spi.PhaseOperation;
+import io.vanillabp.integration.spi.observability.BpmsStep;
+import io.vanillabp.integration.spi.observability.DebugTrail;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -87,39 +89,48 @@ public class DummyProcessService<A> implements io.vanillabp.integration.adapter.
             Map
                 .entry(
                     PhaseOperation.START_WORKFLOW,
-                    PhaseOperationHandler.of(this::preflightStart, this::startWorkflow)),
+                    PhaseOperationHandler.of(this::preflightStart,
+                        request -> callTheBpms(request, this::startWorkflow))),
             Map
                 .entry(
                     PhaseOperation.START_WORKFLOW_BY_MESSAGE,
-                    PhaseOperationHandler.of(this::preflightStartByMessage, this::startWorkflowByMessage)),
+                    PhaseOperationHandler.of(this::preflightStartByMessage,
+                        request -> callTheBpms(request, this::startWorkflowByMessage))),
             Map
                 .entry(
                     PhaseOperation.COMPLETE_TASK,
-                    PhaseOperationHandler.of(this::preflightCompleteTask, this::completeTask)),
+                    PhaseOperationHandler.of(this::preflightCompleteTask,
+                        request -> callTheBpms(request, this::completeTask))),
             Map
                 .entry(
                     PhaseOperation.CANCEL_TASK,
-                    PhaseOperationHandler.of(this::preflightCancelTask, this::cancelTask)),
+                    PhaseOperationHandler.of(this::preflightCancelTask,
+                        request -> callTheBpms(request, this::cancelTask))),
             Map
                 .entry(
                     PhaseOperation.COMPLETE_USER_TASK,
-                    PhaseOperationHandler.of(this::preflightCompleteUserTask, this::completeUserTask)),
+                    PhaseOperationHandler.of(this::preflightCompleteUserTask,
+                        request -> callTheBpms(request, this::completeUserTask))),
             Map
                 .entry(
                     PhaseOperation.CANCEL_USER_TASK,
-                    PhaseOperationHandler.of(this::preflightCancelUserTask, this::cancelUserTask)),
+                    PhaseOperationHandler.of(this::preflightCancelUserTask,
+                        request -> callTheBpms(request, this::cancelUserTask))),
             Map
                 .entry(
                     PhaseOperation.CORRELATE_MESSAGE,
-                    PhaseOperationHandler.of(this::preflightCorrelateMessage, this::correlateMessage)),
+                    PhaseOperationHandler.of(this::preflightCorrelateMessage,
+                        request -> callTheBpms(request, this::correlateMessage))),
             Map
                 .entry(
                     PhaseOperation.SEND_SIGNAL,
-                    PhaseOperationHandler.of(this::preflightSendSignal, this::sendSignal)),
+                    PhaseOperationHandler.of(this::preflightSendSignal,
+                        request -> callTheBpms(request, this::sendSignal))),
             Map
                 .entry(
                     PhaseOperation.AGGREGATE_CHANGED,
-                    PhaseOperationHandler.of(this::preflightAggregateChanged, this::pushChangedAggregate)));
+                    PhaseOperationHandler.of(this::preflightAggregateChanged,
+                        request -> callTheBpms(request, this::pushChangedAggregate))));
 
   }
 
@@ -316,6 +327,28 @@ public class DummyProcessService<A> implements io.vanillabp.integration.adapter.
       return;
     }
     aggregatePersistence.loadById(workflowAggregateId);
+
+  }
+
+  /**
+   * Runs phase two of an operation as a real adapter does which writes its steps into the trail:
+   * one line before the call of the BPMS and one for what it answered.
+   *
+   * @param request The operation
+   * @param command What calls the BPMS
+   */
+  private void callTheBpms(
+      final PhaseTwoRequest<A> request,
+      final java.util.function.Consumer<PhaseTwoRequest<A>> command) {
+
+    DebugTrail.step(BpmsStep.CALLING_BPMS, "the double plays the BPMS");
+    try {
+      command.accept(request);
+    } catch (final RuntimeException e) {
+      DebugTrail.step(BpmsStep.BPMS_REFUSED, "{}", e.getClass().getName());
+      throw e;
+    }
+    DebugTrail.step(BpmsStep.BPMS_ANSWERED, "the call was accepted");
 
   }
 

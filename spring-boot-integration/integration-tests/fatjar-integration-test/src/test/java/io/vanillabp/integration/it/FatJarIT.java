@@ -61,6 +61,8 @@ public class FatJarIT {
     if ((jacocoAgent != null) && !jacocoAgent.isBlank() && !jacocoAgent.startsWith("$")) {
       command.add(jacocoAgent);
     }
+    // what a shutdown does is said at DEBUG
+    command.add("-Dlogging.level.io.vanillabp.integration.processservice=DEBUG");
     command.add("-jar");
     command.add(fatJarLocation);
 

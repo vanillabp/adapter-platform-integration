@@ -6,8 +6,10 @@ import java.util.List;
 import java.util.function.Supplier;
 
 import io.vanillabp.integration.adapter.migration.handler.HandlerContexts;
+import io.vanillabp.integration.adapter.migration.observability.CoreStep;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
 import io.vanillabp.integration.extension.spi.handler.HandlerValueSource;
+import io.vanillabp.integration.spi.observability.DebugTrail;
 import io.vanillabp.spi.service.TaskException;
 
 /**
@@ -381,12 +383,15 @@ public class WorkflowTaskHandler {
     for (int i = 0; i < parameterBinders.size(); ++i) {
       arguments[i] = parameterBinders.get(i).valueFor(handlerContext);
     }
+    DebugTrail.step(CoreStep.CALLING_USER_CODE, "'{}'", describe());
     try {
       method.invoke(workflowServiceBean.get(), arguments);
+      DebugTrail.step(CoreStep.USER_CODE_RETURNED, "'{}'", describe());
     } catch (final IllegalAccessException e) {
       throw new IllegalStateException(
           "Could not invoke @WorkflowTask method '%s'!".formatted(describe()), e);
     } catch (final InvocationTargetException e) {
+      DebugTrail.step(CoreStep.USER_CODE_THREW, "'{}': {}", describe(), describeFailure(e.getTargetException()));
       if (e.getTargetException() instanceof RuntimeException runtimeException) {
         throw runtimeException; // incl. TaskException
       }
@@ -396,6 +401,20 @@ public class WorkflowTaskHandler {
       throw new IllegalStateException(
           "@WorkflowTask method '%s' threw a checked exception!".formatted(describe()), e.getTargetException());
     }
+
+  }
+
+  /**
+   * What a line of the trail says about a failure of application code. The message of an
+   * exception may hold business data, so only its class is named. The code of a BPMN error is a
+   * name out of the model.
+   */
+  private static String describeFailure(
+      final Throwable failure) {
+
+    return failure instanceof final TaskException bpmnError
+        ? "the BPMN error '%s'".formatted(bpmnError.getErrorCode())
+        : failure.getClass().getName();
 
   }
 

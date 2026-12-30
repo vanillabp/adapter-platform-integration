@@ -8,11 +8,14 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.vanillabp.integration.adapter.migration.observability.CoreStep;
 import io.vanillabp.integration.adapter.migration.processservice.AggregateIdRoundTrip;
 import io.vanillabp.integration.adapter.migration.processservice.MigrationProcessService;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartContext;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartResult;
 import io.vanillabp.integration.spi.TransactionRunner;
+import io.vanillabp.integration.spi.observability.DebugTrail;
+import io.vanillabp.integration.spi.observability.LogContext;
 
 /**
  * Decides what a start which the BPMS reported means. Where the answer is a workflow which
@@ -268,7 +271,9 @@ public final class BpmsInitiatedStartExecution {
     // nobody can find yet. The start reports its values anyway once the method returned
     try (var running = io.vanillabp.integration.adapter.migration.processservice.RunningBpmsInitiatedStart
         .of(processService.getWorkflowModuleId(), processService.getBpmnProcessId())) {
+      DebugTrail.step(CoreStep.CALLING_USER_CODE, "'{}'", handler.describe());
       returned = handler.invoke(context);
+      DebugTrail.step(CoreStep.USER_CODE_RETURNED, "'{}'", handler.describe());
     }
     if (returned == null) {
       throw new IllegalStateException(
@@ -320,6 +325,8 @@ public final class BpmsInitiatedStartExecution {
                   context.getStartEventId(),
                   handler.describe()));
     }
+    LogContext.add(LogContext.WORKFLOW_AGGREGATE_ID, aggregateId.toString());
+    DebugTrail.step(CoreStep.AGGREGATE_SAVED, "'{}'", aggregateClass.getName());
     return result(processService, context, attached, true, true);
 
   }

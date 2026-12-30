@@ -34,7 +34,10 @@ public class ExtensionHandlerWiringReportTest {
         .web(WebApplicationType.NONE)
         // its own database: the other contexts of this scenario are still cached, and the
         // schema must not be created twice
-        .properties("spring.datasource.url=jdbc:h2:mem:extension-wiring-report;DB_CLOSE_DELAY=-1")
+        .properties(
+            "spring.datasource.url=jdbc:h2:mem:extension-wiring-report;DB_CLOSE_DELAY=-1",
+            // the report has a line per extension and BPMN process, so it is said at DEBUG
+            "logging.level.io.vanillabp.integration.adapter.migration.handler=DEBUG")
         .run()) {
 
       // Everything read below is the output of this test alone. Every boot of this

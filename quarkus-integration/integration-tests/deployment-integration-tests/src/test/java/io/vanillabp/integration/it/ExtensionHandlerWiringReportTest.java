@@ -40,7 +40,10 @@ public class ExtensionHandlerWiringReportTest {
           .addClass(NoteTaskWiringSource.class)
           .addAsResource("bpmn/first.bpmn", "processes/dummy/NoteProcess.bpmn")
           .addAsResource("workflow-module-descriptor/workflow-module", "META-INF/workflow-module"))
-      .setLogRecordPredicate(record -> record.getLevel().intValue() >= Level.INFO.intValue())
+      // the report has a line per extension and BPMN process, so it is said at DEBUG
+      .overrideRuntimeConfigKey(
+          "quarkus.log.category.\"io.vanillabp.integration.adapter.migration.handler\".level", "DEBUG")
+      .setLogRecordPredicate(record -> record.getLevel().intValue() >= Level.FINE.intValue())
       .assertLogRecords(records -> {
         final var reports = records
             .stream()

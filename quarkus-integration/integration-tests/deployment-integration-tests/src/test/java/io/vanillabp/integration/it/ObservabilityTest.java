@@ -18,12 +18,12 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.quarkus.test.QuarkusExtensionTest;
 import io.vanillabp.bpmsdouble.DummyDeploymentService;
-import io.vanillabp.integration.adapter.migration.observability.DeliveryMdc;
 import io.vanillabp.integration.adapter.migration.observability.VanillaBpMetrics;
 import io.vanillabp.integration.adapter.spi.AdapterDeploymentService;
 import io.vanillabp.integration.adapter.spi.health.AdapterHealth;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
 import io.vanillabp.integration.runtime.health.VanillaBpReadinessCheck;
+import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.integration.test.deployment.TaskAggregate;
 import io.vanillabp.integration.test.deployment.TaskAggregatePersistence;
 import io.vanillabp.integration.test.deployment.TaskProcessWiringSource;
@@ -154,14 +154,14 @@ public class ObservabilityTest {
     dummyAdapter.invokeTask(MODULE, PROCESS, context("recordMdc", "q-4"));
 
     final var during = TaskWorkflowService.MDC_DURING_TASK;
-    assertEquals(ADAPTER, during.get(DeliveryMdc.ADAPTER));
-    assertEquals(MODULE, during.get(DeliveryMdc.WORKFLOW_MODULE));
-    assertEquals(PROCESS, during.get(DeliveryMdc.BPMN_PROCESS));
-    assertEquals("q-4", during.get(DeliveryMdc.WORKFLOW_AGGREGATE_ID));
-    assertEquals("recordMdc", during.get(DeliveryMdc.TASK_DEFINITION));
-    assertEquals("job-q-4", during.get(DeliveryMdc.DELIVERY_ID));
+    assertEquals(ADAPTER, during.get(LogContext.ADAPTER));
+    assertEquals(MODULE, during.get(LogContext.WORKFLOW_MODULE));
+    assertEquals(PROCESS, during.get(LogContext.BPMN_PROCESS));
+    assertEquals("q-4", during.get(LogContext.WORKFLOW_AGGREGATE_ID));
+    assertEquals("recordMdc", during.get(LogContext.TASK_DEFINITION));
+    assertEquals("job-q-4", during.get(LogContext.DELIVERY_ID));
 
-    DeliveryMdc.KEYS
+    LogContext.KEYS
         .forEach(key -> assertNull(
             org.slf4j.MDC.get(key),
             "the key '%s' has to be gone once the delivery is done".formatted(key)));

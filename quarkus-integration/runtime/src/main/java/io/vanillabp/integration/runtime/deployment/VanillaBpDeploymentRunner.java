@@ -230,7 +230,7 @@ public class VanillaBpDeploymentRunner {
               configFilesReport);
     }
 
-    log.info("Deploying BPMN resources of workflow modules: {}", workflowModuleIds);
+    log.debug("Deploying BPMN resources of workflow modules: {}", workflowModuleIds);
     deploymentService.deployResources(
         workflowModuleIds,
         bpmsResourceIndex::loadResources);
@@ -274,7 +274,7 @@ public class VanillaBpDeploymentRunner {
       return;
     }
 
-    log.info("Stopping workflow processing of workflow modules: {}", workflowModuleIds);
+    log.debug("Stopping workflow processing of workflow modules: {}", workflowModuleIds);
     deploymentService.stopWorkflowProcessing(workflowModuleIds);
 
     processServices

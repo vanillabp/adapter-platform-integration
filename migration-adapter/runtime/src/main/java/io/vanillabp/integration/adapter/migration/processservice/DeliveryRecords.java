@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import io.vanillabp.integration.adapter.migration.config.AdapterProperties;
 import io.vanillabp.integration.adapter.migration.config.DeliveryProperties;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.adapter.migration.observability.CoreStep;
 import io.vanillabp.integration.adapter.migration.observability.VanillaBpMetrics;
 import io.vanillabp.integration.adapter.migration.workflowtask.TaskDeliveryIdentity;
 import io.vanillabp.integration.adapter.migration.workflowtask.TaskDeliveryKey;
@@ -28,6 +29,7 @@ import io.vanillabp.integration.spi.PhaseOperation;
 import io.vanillabp.integration.spi.PhaseTwoCall;
 import io.vanillabp.integration.spi.TaskDelivery;
 import io.vanillabp.integration.spi.TaskDeliveryLog;
+import io.vanillabp.integration.spi.observability.DebugTrail;
 import io.vanillabp.integration.spi.startup.StartupTopic;
 import lombok.extern.slf4j.Slf4j;
 
@@ -395,7 +397,8 @@ public final class DeliveryRecords {
     if (recorded.isEmpty()) {
       return recorded;
     }
-    log.info(
+    DebugTrail.step(CoreStep.ANSWERED_FROM_RECORD, "{}", recorded.get().kind());
+    log.debug(
         "Skipping the repeated delivery of task '{}' (BPMN process '{}' of workflow module "
             + "'{}', aggregate '{}'): it was processed before, reporting the recorded outcome "
             + "{} again",
