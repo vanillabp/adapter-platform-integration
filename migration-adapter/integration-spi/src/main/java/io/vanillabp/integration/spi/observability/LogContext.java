@@ -150,8 +150,22 @@ public final class LogContext implements AutoCloseable {
 
   private final LogContext enclosing;
 
+  /**
+   * The object which describes the delivery this context is about, or <code>null</code> where it
+   * is about no delivery. It is only compared, never read.
+   */
+  private final Object delivery;
+
   private LogContext() {
 
+    this(null);
+
+  }
+
+  private LogContext(
+      final Object delivery) {
+
+    this.delivery = delivery;
     this.enclosing = CURRENT.get();
     this.restore = new HashMap<>();
     KEYS.forEach(key -> restore.put(key, MDC.get(key)));
@@ -211,6 +225,58 @@ public final class LogContext implements AutoCloseable {
     return sameWorkflow
         ? new LogContext().with(ACTION, action)
         : open(action, workflowModuleId, bpmnProcessId, workflowAggregateId);
+
+  }
+
+  /**
+   * Opens the context of something which a BPMS delivers. The adapter opens one around the
+   * delivery, and the core opens one of its own inside. The adapter may know more than it tells
+   * the core. So where the enclosing context is about the same delivery, its values stay for
+   * every key which has no value here.
+   * <p>
+   * An embedded engine delivers the next work inside the last one, also for the same workflow
+   * aggregate. Such a delivery takes nothing from the enclosing one. So the same workflow is not
+   * enough. It is the same delivery where both contexts were opened for the same object. Where
+   * the adapter builds a second object, it is the same delivery if the action, the adapter, the
+   * process and the given identifying value are the same.
+   *
+   * @param delivery The object which the adapter hands to the core
+   * @param identifiedBy The key whose value names this delivery among all of the same action
+   * @param values The values of the context by their key. A <code>null</code> says that the value
+   *          is not known
+   * @return The context, to be closed when the delivery is done
+   */
+  public static LogContext openForDelivery(
+      final Object delivery,
+      final String identifiedBy,
+      final Map<String, String> values) {
+
+    final var isTheSameDelivery = isAboutTheSameDelivery(CURRENT.get(), delivery, identifiedBy, values);
+    final var context = new LogContext(delivery);
+    if (!isTheSameDelivery) {
+      KEYS.forEach(MDC::remove);
+    }
+    values.forEach(context::with);
+    return context;
+
+  }
+
+  private static boolean isAboutTheSameDelivery(
+      final LogContext enclosing,
+      final Object delivery,
+      final String identifiedBy,
+      final Map<String, String> values) {
+
+    if ((enclosing == null) || !Objects.equals(values.get(ACTION), MDC.get(ACTION))) {
+      return false;
+    }
+    if ((delivery != null) && (enclosing.delivery == delivery)) {
+      return true;
+    }
+    return (values.get(identifiedBy) != null) && List
+        .of(identifiedBy, ADAPTER, WORKFLOW_MODULE, BPMN_PROCESS)
+        .stream()
+        .allMatch(key -> Objects.equals(values.get(key), MDC.get(key)));
 
   }
 

@@ -19,8 +19,10 @@ public enum OutboxStep implements TrailStep {
 
   /**
    * The operation took the place of an older one which was still waiting. The older one is never
-   * dispatched. This step stands instead of {@link #PLANNED_IN_OUTBOX}, and it depends on the
-   * caller's transaction in the same way.
+   * dispatched. The line names the entry in which the older one was waiting. Where the younger
+   * call takes over that entry, this step stands instead of {@link #PLANNED_IN_OUTBOX}. A store
+   * which writes a new entry for the younger call says PLANNED_IN_OUTBOX as well, with the id of
+   * the new entry. Both depend on the caller's transaction.
    */
   REPLACED_IN_OUTBOX,
 

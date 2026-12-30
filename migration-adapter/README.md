@@ -4778,14 +4778,14 @@ the way in.
 
 An outbox entry does not always take the straight way. The store writes these steps:
 
-|           Step            |                                                          What happened                                                           |
-|---------------------------|----------------------------------------------------------------------------------------------------------------------------------|
-| `PLANNED_IN_OUTBOX`       | The operation has an entry of its own, whoever planned it: the core or an extension.                                             |
-| `REPLACED_IN_OUTBOX`      | A younger call of an extension took the entry of an older one which was still waiting. It stands instead of `PLANNED_IN_OUTBOX`. |
-| `DISCARDED_BY_OUTBOX`     | The operation has no entry, because the same one still waits.                                                                    |
-| `KEPT_FOR_THE_FIRST_POLL` | The entry is committed, but nothing is dispatched at the moment, because the application starts or stops.                        |
-| `PLANNED_AGAIN_IN_OUTBOX` | An attempt failed. The line names when the entry is due again, the class of the failure and the attempts used.                   |
-| `BLOCKED_IN_OUTBOX`       | An attempt failed, and it was the last one.                                                                                      |
+|           Step            |                                                                                                                     What happened                                                                                                                      |
+|---------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `PLANNED_IN_OUTBOX`       | The operation has an entry of its own, whoever planned it: the core or an extension.                                                                                                                                                                   |
+| `REPLACED_IN_OUTBOX`      | A younger call of an extension took the place of an older one which was still waiting. It stands instead of `PLANNED_IN_OUTBOX`. A store which writes a new entry for the younger call says `PLANNED_IN_OUTBOX` as well, with the id of the new entry. |
+| `DISCARDED_BY_OUTBOX`     | The operation has no entry, because the same one still waits.                                                                                                                                                                                          |
+| `KEPT_FOR_THE_FIRST_POLL` | The entry is committed, but nothing is dispatched at the moment, because the application starts or stops.                                                                                                                                              |
+| `PLANNED_AGAIN_IN_OUTBOX` | An attempt failed. The line names when the entry is due again, the class of the failure and the attempts used.                                                                                                                                         |
+| `BLOCKED_IN_OUTBOX`       | An attempt failed, and it was the last one.                                                                                                                                                                                                            |
 
 All of them but `DISCARDED_BY_OUTBOX` name the id of the entry. So a reader follows it over all
 attempts, and finds it in the store. `OutboxTrail` writes the lines and opens the logging context they
@@ -4810,7 +4810,8 @@ tells nothing about it, the line says that too.
 There is no key for the business key, because it is the id of the aggregate and nothing else (decision
 69 in the repository's DECISIONS.md). A synchronous engine may deliver the next task of a workflow
 inside the dispatch which completed the last one. So a delivery opens a context which inherits
-nothing. Only a call of the `ProcessService` keeps what is known about the task it is made from, and
+nothing from the work around it. But the adapter and the core each open one for the same delivery, and
+there the core keeps what only the adapter knew (`LogContext#openForDelivery`). Only a call of the `ProcessService` keeps what is known about the task it is made from, and
 only where it is about the same workflow.
 
 `TheTrailToTheBpmsTest` and `TheTrailOfADeliveryTest` hold the order of the steps and their values, and

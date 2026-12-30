@@ -1,5 +1,6 @@
 package io.vanillabp.integration.adapter.spi.observability;
 
+import java.util.HashMap;
 import java.util.Map;
 
 import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedContext;
@@ -23,6 +24,12 @@ import io.vanillabp.integration.spi.observability.LogContext;
  *   ...
  * }
  * </pre>
+ *
+ * The adapter may know a value which it does not tell the core, for example the id of the
+ * workflow or of the job. It adds the value to its own context with
+ * {@link LogContext#with(String, String)}. The context of the core is about the same delivery, so
+ * it keeps the value. A delivery inside another one keeps nothing, see
+ * {@link LogContext#openForDelivery(Object, String, Map)}.
  */
 public final class DeliveryLogContext {
 
@@ -50,18 +57,18 @@ public final class DeliveryLogContext {
     final var iterations = DebugTrail.isOn()
         ? LogContext.describeIterations(iterationsOf(delivery))
         : null;
-    return LogContext
-        .open(
-            LogContext.ACTION_TASK_DELIVERY,
-            workflowModuleId,
-            bpmnProcessId,
-            delivery.getWorkflowAggregateId())
-        .with(LogContext.ADAPTER, delivery.getAdapterId())
-        .with(LogContext.WORKFLOW_ID, delivery.getWorkflowId())
-        .with(LogContext.TASK_DEFINITION, delivery.getTaskDefinition())
-        .with(LogContext.TASK_ID, delivery.getTaskId())
-        .with(LogContext.DELIVERY_ID, delivery.getDeliveryId())
-        .with(LogContext.MULTI_INSTANCE, iterations);
+    final var values = valuesOf(
+        LogContext.ACTION_TASK_DELIVERY,
+        workflowModuleId,
+        bpmnProcessId,
+        delivery.getWorkflowAggregateId(),
+        delivery.getAdapterId(),
+        delivery.getWorkflowId());
+    values.put(LogContext.TASK_DEFINITION, delivery.getTaskDefinition());
+    values.put(LogContext.TASK_ID, delivery.getTaskId());
+    values.put(LogContext.DELIVERY_ID, delivery.getDeliveryId());
+    values.put(LogContext.MULTI_INSTANCE, iterations);
+    return LogContext.openForDelivery(delivery, LogContext.DELIVERY_ID, values);
 
   }
 
@@ -103,13 +110,16 @@ public final class DeliveryLogContext {
       final BpmsInitiatedStartContext start) {
 
     return LogContext
-        .open(
-            LogContext.ACTION_WORKFLOW_STARTED_BY_BPMS,
-            workflowModuleId,
-            bpmnProcessId,
-            start.getBusinessKey())
-        .with(LogContext.ADAPTER, start.getAdapterId())
-        .with(LogContext.WORKFLOW_ID, start.getNativeInstanceId());
+        .openForDelivery(
+            start,
+            LogContext.WORKFLOW_ID,
+            valuesOf(
+                LogContext.ACTION_WORKFLOW_STARTED_BY_BPMS,
+                workflowModuleId,
+                bpmnProcessId,
+                start.getBusinessKey(),
+                start.getAdapterId(),
+                start.getNativeInstanceId()));
 
   }
 
@@ -127,13 +137,39 @@ public final class DeliveryLogContext {
       final WorkflowEndedContext end) {
 
     return LogContext
-        .open(
-            LogContext.ACTION_WORKFLOW_ENDED,
-            workflowModuleId,
-            bpmnProcessId,
-            end.getWorkflowAggregateId())
-        .with(LogContext.ADAPTER, end.getAdapterId())
-        .with(LogContext.WORKFLOW_ID, end.getWorkflowId());
+        .openForDelivery(
+            end,
+            LogContext.WORKFLOW_ID,
+            valuesOf(
+                LogContext.ACTION_WORKFLOW_ENDED,
+                workflowModuleId,
+                bpmnProcessId,
+                end.getWorkflowAggregateId(),
+                end.getAdapterId(),
+                end.getWorkflowId()));
+
+  }
+
+  /**
+   * The values which every delivery has a key for. A map which takes <code>null</code>, because
+   * an adapter does not know all of them.
+   */
+  private static Map<String, String> valuesOf(
+      final String action,
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String workflowAggregateId,
+      final String adapterId,
+      final String workflowId) {
+
+    final var values = new HashMap<String, String>();
+    values.put(LogContext.ACTION, action);
+    values.put(LogContext.WORKFLOW_MODULE, workflowModuleId);
+    values.put(LogContext.BPMN_PROCESS, bpmnProcessId);
+    values.put(LogContext.WORKFLOW_AGGREGATE_ID, workflowAggregateId);
+    values.put(LogContext.ADAPTER, adapterId);
+    values.put(LogContext.WORKFLOW_ID, workflowId);
+    return values;
 
   }
 

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,12 +23,16 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.vanillabp.integration.adapter.spi.observability.DeliveryLogContext;
+import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedContext;
+import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartContext;
 import io.vanillabp.integration.adapter.spi.workflowtask.MultiInstanceValue;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
 import io.vanillabp.integration.spi.observability.BpmsStep;
 import io.vanillabp.integration.spi.observability.DebugTrail;
 import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.spi.service.BpmsStartTrigger;
+import io.vanillabp.spi.service.WorkflowEnd;
 
 /**
  * The logging context of an action and the lines of the trail which end with it. The keys are
@@ -233,6 +238,165 @@ public class LogContextTest {
       assertNull(MDC.get(LogContext.MULTI_INSTANCE));
       assertEquals("approve", MDC.get(LogContext.TASK_DEFINITION));
     }
+
+  }
+
+  @Test
+  @DisplayName("The same delivery keeps what the adapter added to the context, whichever key it is")
+  public void theSameDeliveryKeepsWhatTheAdapterAdded() {
+
+    // the adapter hands the same object to the core
+    final var end = endOf("4711", null);
+    try (var ofTheAdapter = DeliveryLogContext
+        .ofEnd("module", "Process", end)
+        .with(LogContext.WORKFLOW_ID, "instance-1")
+        .with(LogContext.DELIVERY_ID, "job-1")) {
+      try (var ofTheCore = DeliveryLogContext.ofEnd("module", "Process", end)) {
+        assertEquals("instance-1", MDC.get(LogContext.WORKFLOW_ID));
+        assertEquals("job-1", MDC.get(LogContext.DELIVERY_ID));
+        assertEquals("4711", MDC.get(LogContext.WORKFLOW_AGGREGATE_ID));
+      }
+    }
+
+    // the adapter builds a second object, once it knows the aggregate. The id of the workflow
+    // says that both are about the same end
+    try (var ofTheAdapter = DeliveryLogContext
+        .ofEnd("module", "Process", endOf(null, "instance-1"))
+        .with(LogContext.DELIVERY_ID, "job-1")) {
+      try (var ofTheCore = DeliveryLogContext.ofEnd("module", "Process", endOf("4711", "instance-1"))) {
+        assertEquals("job-1", MDC.get(LogContext.DELIVERY_ID));
+        assertEquals("4711", MDC.get(LogContext.WORKFLOW_AGGREGATE_ID));
+      }
+    }
+
+    final var start = new StartOf("instance-1");
+    try (var ofTheAdapter = DeliveryLogContext
+        .ofStart("module", "Process", start)
+        .with(LogContext.DELIVERY_ID, "job-2")) {
+      try (var ofTheCore = DeliveryLogContext.ofStart("module", "Process", start)) {
+        assertEquals("job-2", MDC.get(LogContext.DELIVERY_ID));
+      }
+    }
+
+    final var task = new TaskOf("job-3");
+    try (var ofTheAdapter = DeliveryLogContext
+        .ofTask("module", "Process", task)
+        .with(LogContext.WORKFLOW_ID, "instance-1")) {
+      try (var ofTheCore = DeliveryLogContext.ofTask("module", "Process", task)) {
+        assertEquals("instance-1", MDC.get(LogContext.WORKFLOW_ID));
+      }
+      try (var ofTheCore = DeliveryLogContext.ofTask("module", "Process", new TaskOf("job-3"))) {
+        assertEquals("instance-1", MDC.get(LogContext.WORKFLOW_ID));
+      }
+    }
+
+  }
+
+  @Test
+  @DisplayName("A delivery inside another one takes nothing from it, also where both are about one aggregate")
+  public void aDeliveryInsideAnotherOneTakesNothingFromIt() {
+
+    // an embedded engine runs into the next work inside the call which ended the last one
+    try (var task = DeliveryLogContext
+        .ofTask("module", "Process", new TaskOf("job-1"))
+        .with(LogContext.WORKFLOW_ID, "instance-1")) {
+
+      try (var nextTask = DeliveryLogContext.ofTask("module", "Process", new TaskOf("job-2"))) {
+        assertEquals("job-2", MDC.get(LogContext.DELIVERY_ID));
+        assertNull(MDC.get(LogContext.WORKFLOW_ID));
+      }
+      // two deliveries which name nothing cannot be told apart, so nothing is kept
+      try (var namesNothing = DeliveryLogContext.ofTask("module", "Process", new TaskOf(null))) {
+        assertNull(MDC.get(LogContext.WORKFLOW_ID));
+        assertNull(MDC.get(LogContext.DELIVERY_ID));
+      }
+      // another action of the same workflow
+      try (var end = DeliveryLogContext.ofEnd("module", "Process", endOf("4711", null))) {
+        assertNull(MDC.get(LogContext.WORKFLOW_ID));
+        assertNull(MDC.get(LogContext.DELIVERY_ID));
+      }
+      assertEquals("instance-1", MDC.get(LogContext.WORKFLOW_ID));
+
+    }
+
+    // the end of one workflow, and inside it the end of another one of the same aggregate
+    try (var end = DeliveryLogContext
+        .ofEnd("module", "Process", endOf("4711", null))
+        .with(LogContext.WORKFLOW_ID, "instance-1")
+        .with(LogContext.DELIVERY_ID, "job-1")) {
+      try (var otherEnd = DeliveryLogContext.ofEnd("module", "Process", endOf("4711", null))) {
+        assertNull(MDC.get(LogContext.WORKFLOW_ID));
+        assertNull(MDC.get(LogContext.DELIVERY_ID));
+      }
+      try (var otherEnd = DeliveryLogContext.ofEnd("module", "Process", endOf("4711", "instance-2"))) {
+        assertEquals("instance-2", MDC.get(LogContext.WORKFLOW_ID));
+        assertNull(MDC.get(LogContext.DELIVERY_ID));
+      }
+      // two BPMS may use the same ids
+      try (var otherProcess = DeliveryLogContext.ofEnd("module", "Other", endOf("4711", "instance-1"))) {
+        assertNull(MDC.get(LogContext.DELIVERY_ID));
+      }
+    }
+
+  }
+
+  private record TaskOf(
+                        String getDeliveryId) implements TaskInvocationContext {
+
+    @Override
+    public String getTaskDefinition() {
+      return "approve";
+    }
+
+    @Override
+    public String getWorkflowAggregateId() {
+      return "4711";
+    }
+
+  }
+
+  private record StartOf(
+                         String getNativeInstanceId) implements BpmsInitiatedStartContext {
+
+    @Override
+    public String getStartEventId() {
+      return "Started";
+    }
+
+    @Override
+    public BpmsStartTrigger.Kind getKind() {
+      return BpmsStartTrigger.Kind.TIMER;
+    }
+
+  }
+
+  private static WorkflowEndedContext endOf(
+      final String workflowAggregateId,
+      final String workflowId) {
+
+    return new WorkflowEndedContext() {
+
+      @Override
+      public String getWorkflowAggregateId() {
+        return workflowAggregateId;
+      }
+
+      @Override
+      public String getWorkflowId() {
+        return workflowId;
+      }
+
+      @Override
+      public WorkflowEnd.Kind getKind() {
+        return WorkflowEnd.Kind.COMPLETED;
+      }
+
+      @Override
+      public Instant getEndTime() {
+        return Instant.EPOCH;
+      }
+
+    };
 
   }
 

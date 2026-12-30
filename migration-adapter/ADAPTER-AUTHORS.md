@@ -1005,7 +1005,10 @@ without your help, once a context is open:
   }
   ```
 
-  `DeliveryLogContext.ofStart` and `ofEnd` do the same for a workflow which started or ended. If the
+  `DeliveryLogContext.ofStart` and `ofEnd` do the same for a workflow which started or ended. A value
+  which you add to that context with `with` or `LogContext.add` stays in the lines which the core writes
+  about the same delivery. So the log can name the id of a workflow which ended, also where
+  `WorkflowEndedContext#getWorkflowId` has to answer `null`. If the
   answer of your BPMS arrives on another thread, open a context there as well.
 
 Three rules for what a line says:

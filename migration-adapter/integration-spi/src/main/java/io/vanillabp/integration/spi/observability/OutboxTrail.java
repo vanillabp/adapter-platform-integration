@@ -75,7 +75,9 @@ public record OutboxTrail(
   }
 
   /**
-   * The operation took the entry of an older one which was still waiting.
+   * The operation took the place of an older one which was still waiting in this entry. A store
+   * which writes a new entry for it calls {@link #planned()} as well, on the trail of the new
+   * entry.
    */
   public void replaced() {
 
