@@ -4776,11 +4776,13 @@ Other endings have a step of their own: `CALL_FAILED`, `BPMS_REFUSED`, `DISPATCH
 the way in.
 
 A line names ids and names only. A value of the aggregate or of a process variable may be personal
-data. That is why the item of a multi-instance element is described by its type, and a failure by the
-class of its exception. The iteration is in the context wherever the deployed model says that the task
-iterates, or where the process is called by another one. Everywhere else the adapter is asked only
-while somebody reads the trail, because an embedded engine may have to query its database for the
-answer. Where the model names an element and the BPMS tells nothing about it, the line says that too.
+data. The correlation id of a message is the one exception: nobody can search for a lost message
+without it, and the application chooses it. That is why the item of a multi-instance element is
+described by its type, and a failure by the class of its exception. The iteration is in the context
+wherever the deployed model says that the task iterates, or where the process is called by another
+one. Everywhere else the adapter is asked only while somebody reads the trail, because an embedded
+engine may have to query its database for the answer. Where the model names an element and the BPMS
+tells nothing about it, the line says that too.
 
 There is no key for the business key, because it is the id of the aggregate and nothing else (decision
 69 in the repository's DECISIONS.md). A synchronous engine may deliver the next task of a workflow

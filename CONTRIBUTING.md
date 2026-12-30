@@ -297,7 +297,10 @@ What this asks for in practice:
   BPMS: the workflow module, the BPMN process and the id of the workflow aggregate. It adds the BPMS's
   own ids where they are known, and the iteration in a multi-instance activity.
 - **Ids and names only.** The value of an attribute of the aggregate or of a process variable never
-  goes into the log, at no level. Such a value may be personal data. The message of an exception may
+  goes into the log, at no level. Such a value may be personal data. There is one exception: the
+  correlation id of a message. Without it, nobody can search for a message which did not arrive. The
+  application chooses that value. It is rarely a real business value, and it should never be one which
+  needs protection. The message of an exception may
   hold one too, so a line of the trail names the class of the exception. The exception itself belongs
   to the WARN or the ERROR which somebody has to act on.
 

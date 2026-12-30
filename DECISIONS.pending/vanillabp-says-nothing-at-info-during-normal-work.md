@@ -27,6 +27,11 @@ the id of the workflow aggregate.
 may be personal data, and a log is copied to places which nobody chose for such data. So the item of a
 multi-instance element is described by its type, and a failure by the class of its exception.
 
+**The correlation id of a message is the exception.** It may be the value of a process variable, and the
+trail names it. Without it, nobody can search for a message which did not arrive. The application chooses
+that value. It is rarely a real business value, and it should never be one which needs protection. The
+documentation says so to whoever chooses it.
+
 **What it costs.** Without DEBUG, a delivery and a call set ten MDC keys, and no line is built. The
 iteration is read from the adapter only where the deployed model says that the task iterates, where the
 process is called by another one, or where somebody reads the trail. An embedded engine may have to

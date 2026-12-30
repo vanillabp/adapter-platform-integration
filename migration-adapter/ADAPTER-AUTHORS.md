@@ -1012,7 +1012,9 @@ Three rules for what a line says:
 
 - **Ids and names only.** Never the value of a process variable or of the workflow aggregate, and never
   the message of an exception. They may be personal data. The item of a multi-instance element is such
-  a value too.
+  a value too. The one exception is the correlation id of a message. Name it, also where your BPMS keeps
+  it in a variable. Without it, nobody can search for a message which did not arrive. The application
+  chooses that value, and it should never choose one which needs protection.
 - **The iteration comes from `getMultiInstances()`.** Tell what your BPMS gives. Where it gives no
   total, answer `-1`, and the line says that it was not given. While somebody reads the trail, the
   method is called more than once per delivery. So keep the answer in your context object where it

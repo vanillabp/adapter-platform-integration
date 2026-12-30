@@ -26,6 +26,10 @@ import org.slf4j.helpers.MessageFormatter;
  * <b>Only ids and names belong into a line.</b> A value of the workflow aggregate or of a
  * process variable may be personal data. The message of an exception may hold such a value as
  * well, so a line about a failure names the class of the exception.
+ * <p>
+ * The correlation id of a message is the one exception. Without it, nobody can search for a
+ * message which did not arrive. The application chooses that value, and it should never choose one
+ * which needs protection.
  */
 public final class DebugTrail {
 
