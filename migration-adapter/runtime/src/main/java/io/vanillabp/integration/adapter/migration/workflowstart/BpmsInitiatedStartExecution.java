@@ -13,6 +13,7 @@ import io.vanillabp.integration.adapter.migration.processservice.AggregateIdRoun
 import io.vanillabp.integration.adapter.migration.processservice.MigrationProcessService;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartContext;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartResult;
+import io.vanillabp.integration.adapter.spi.workflowstart.CallingWorkflow;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.spi.observability.DebugTrail;
 import io.vanillabp.integration.spi.observability.LogContext;
@@ -59,14 +60,15 @@ public final class BpmsInitiatedStartExecution {
   public interface IdsOfOtherWorkflows {
 
     /**
-     * Whether the calling process works on another workflow aggregate than the started one. A
-     * process which this application does not serve does.
+     * Whether the caller is another business case than the started workflow. It is where its
+     * process works on another workflow aggregate, where this application does not serve its
+     * process, and where that process belongs to another workflow module.
      *
-     * @param callingBpmnProcessId The plain id of the calling BPMN process
-     * @return Whether the ids of the caller say nothing about the started workflow
+     * @param caller The calling workflow, as the adapter named it
+     * @return Whether the id of the caller says nothing about the started workflow
      */
-    boolean worksOnAnotherAggregate(
-        String callingBpmnProcessId);
+    boolean isAnotherBusinessCase(
+        CallingWorkflow caller);
 
     /**
      * Whether a workflow aggregate of another class than the one of the started process has that
@@ -412,7 +414,7 @@ public final class BpmsInitiatedStartExecution {
    * started process happens to have the same id.
    * <p>
    * A process which works on the aggregate of its caller goes by the caller's id, so there the
-   * id is right. A business key is no inherited variable. Somebody modelled it, so it counts as
+   * id is right. Only a caller of the same workflow module can be such a caller. A business key is no inherited variable. Somebody modelled it, so it counts as
    * a name.
    */
   private static <A> boolean isTheIdOfTheCaller(
@@ -426,7 +428,7 @@ public final class BpmsInitiatedStartExecution {
     }
     final var held = nameTheBpmsHolds(processService, context);
     if (!caller.workflowAggregateId().equals(held) || !otherWorkflows
-        .worksOnAnotherAggregate(caller.bpmnProcessId())) {
+        .isAnotherBusinessCase(caller)) {
       return false;
     }
     reportTheIgnoredId(processService, context, held);

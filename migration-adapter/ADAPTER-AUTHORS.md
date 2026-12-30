@@ -564,9 +564,12 @@ the end of a workflow exists at all, and attach your listener only where it does
 
 A call activity may call a process which has a workflow aggregate of its own. If your BPMS hands the
 caller's variables over, the caller's id arrives in the variable named after the id attribute. Answer
-`BpmsInitiatedStartContext#getCallingWorkflow` with the plain process id and the aggregate id of the
-calling instance, if you can say them without a search which may lag behind. The core then ignores
-that id and asks the application for the aggregate. If you cannot, keep the id out of the called
+`BpmsInitiatedStartContext#getCallingWorkflow` with the workflow module, the plain process id and the
+aggregate id of the calling instance, if you can say them without a search which may lag behind. The
+core then ignores that id and asks the application for the aggregate. Name the workflow module,
+because two modules may each have a process of the same id. Without it, the core looks the process up in
+the module of the called one. It may then take a caller of another module for a part of the same
+business case. If you cannot name the caller, keep the id out of the called
 process in the model you deploy. Otherwise two aggregates with the same number as their id can be
 mixed up. If your BPMS copies the variables of a called process back at its end, its id would replace
 the one of the caller. Only you can prevent that, in the deployed model. Do both only where
@@ -974,13 +977,13 @@ With DEBUG on, a reader follows one action step by step. The core writes its ste
 ones between you and your BPMS. They are the enum `BpmsStep` in
 `io.vanillabp.integration.spi.observability`, and `DebugTrail.step` writes them:
 
-| When                                                  | Step                  | What the line names                                                                                |
-|-------------------------------------------------------|-----------------------|---------------------------------------------------------------------------------------------------|
-| your BPMS hands you a task, a started or ended workflow | `RECEIVED_FROM_BPMS`  | the kind of work and what your BPMS calls it                                                      |
-| you know what you tell your BPMS about that work      | `HANDED_BACK_TO_BPMS` | complete, BPMN error with its code, or failure with the retries left and the time until the next one |
-| you are about to call your BPMS                       | `CALLING_BPMS`        | the command, and the names it carries: a message name, a signal name, a correlation id            |
-| your BPMS accepted the call                           | `BPMS_ANSWERED`       | the id it answered, if there is one                                                               |
-| your BPMS refused the call or did not answer          | `BPMS_REFUSED`        | the kind of the failure, for example a status code or the class of the exception                  |
+|                          When                           |         Step          |                                         What the line names                                          |
+|---------------------------------------------------------|-----------------------|------------------------------------------------------------------------------------------------------|
+| your BPMS hands you a task, a started or ended workflow | `RECEIVED_FROM_BPMS`  | the kind of work and what your BPMS calls it                                                         |
+| you know what you tell your BPMS about that work        | `HANDED_BACK_TO_BPMS` | complete, BPMN error with its code, or failure with the retries left and the time until the next one |
+| you are about to call your BPMS                         | `CALLING_BPMS`        | the command, and the names it carries: a message name, a signal name, a correlation id               |
+| your BPMS accepted the call                             | `BPMS_ANSWERED`       | the id it answered, if there is one                                                                  |
+| your BPMS refused the call or did not answer            | `BPMS_REFUSED`        | the kind of the failure, for example a status code or the class of the exception                     |
 
 If you do more than that on the way, bring an enum of your own which implements `TrailStep`.
 

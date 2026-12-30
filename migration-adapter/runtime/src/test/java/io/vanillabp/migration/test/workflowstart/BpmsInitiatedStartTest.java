@@ -1377,6 +1377,48 @@ public class BpmsInitiatedStartTest {
   }
 
   @Test
+  @DisplayName("A caller of another workflow module is another business case, although its process has the same id")
+  public void aCallerOfAnotherModuleWithTheSameProcessId() {
+
+    final var ofTheCalled = stringIdPersistence();
+    final var unrelated = new Aggregate();
+    unrelated.setId("7");
+    ofTheCalled.save(unrelated);
+
+    // the called process belongs to a module which has a process of the caller's id as well, and
+    // that one shares the aggregate with the called process
+    final var result = aCallerAndACalledProcess(ofTheCalled, generatedIdPersistence())
+        .startWorkflowByBpms(
+            MODULE,
+            PROCESS,
+            calledWithTheIdOfItsCaller("7", new CallingWorkflow("another-module", PROCESS, "7")));
+
+    assertTrue(result.created(), "the id of the caller was taken for the id of the called workflow");
+    assertEquals("signal-north", result.workflowAggregateId());
+
+  }
+
+  @Test
+  @DisplayName("A caller of the same workflow module on the same aggregate shares its id, also where the module is named")
+  public void aCallerOfTheSameModuleIsNamedWithItsModule() {
+
+    final var ofTheCalled = stringIdPersistence();
+    final var shared = new Aggregate();
+    shared.setId("shared");
+    ofTheCalled.save(shared);
+
+    final var result = aCallerAndACalledProcess(ofTheCalled, generatedIdPersistence())
+        .startWorkflowByBpms(
+            MODULE,
+            PROCESS,
+            calledWithTheIdOfItsCaller("shared", new CallingWorkflow(MODULE, PROCESS, "shared")));
+
+    assertFalse(result.created());
+    assertEquals("shared", result.workflowAggregateId());
+
+  }
+
+  @Test
   @DisplayName("A caller on the same aggregate shares its id with the called process")
   public void aCallerOnTheSameAggregateSharesItsId() {
 

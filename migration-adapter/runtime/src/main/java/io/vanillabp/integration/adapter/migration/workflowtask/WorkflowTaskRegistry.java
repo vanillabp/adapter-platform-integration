@@ -24,6 +24,7 @@ import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartCont
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartInvoker;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartResult;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartSpec;
+import io.vanillabp.integration.adapter.spi.workflowstart.CallingWorkflow;
 import io.vanillabp.integration.adapter.spi.workflowtask.BpmnTaskSpec;
 import io.vanillabp.integration.adapter.spi.workflowtask.DeliveryOfAnUnknownWorkflowException;
 import io.vanillabp.integration.adapter.spi.workflowtask.MultiInstanceValue;
@@ -1442,10 +1443,15 @@ public class WorkflowTaskRegistry implements WorkflowTaskWiring, WorkflowTaskInv
     return new io.vanillabp.integration.adapter.migration.workflowstart.BpmsInitiatedStartExecution.IdsOfOtherWorkflows() {
 
       @Override
-      public boolean worksOnAnotherAggregate(
-          final String callingBpmnProcessId) {
+      public boolean isAnotherBusinessCase(
+          final CallingWorkflow caller) {
 
-        return !workflowsShareTheWorkflowAggregate(workflowModuleId, bpmnProcessId, callingBpmnProcessId);
+        // two workflow modules may each have a process of that id. A workflow module brings its
+        // own business cases, so a caller of another one never shares its aggregate
+        if ((caller.workflowModuleId() != null) && !caller.workflowModuleId().equals(workflowModuleId)) {
+          return true;
+        }
+        return !workflowsShareTheWorkflowAggregate(workflowModuleId, bpmnProcessId, caller.bpmnProcessId());
 
       }
 
