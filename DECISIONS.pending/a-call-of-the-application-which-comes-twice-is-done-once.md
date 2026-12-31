@@ -83,6 +83,11 @@ instead.
 key, and its transaction has to roll back. There is no savepoint behind the insert, unlike in the delivery
 log (decision 131). The other call won, so everything this transaction did has to go.
 
+The second insert may also give up before the first transaction ends, because the database limits how long it
+waits. That is the same answer, `SameCallIsRunningException`, and an API answers 409. A call with
+`AT_MOST_ONCE` gets it too, if a call with `AT_LEAST_ONCE` holds the key. It is not a repetition, because the
+first call may still roll back. It reserved nothing, so nothing is lost.
+
 **Nobody pays who does not use it.** The beans exist only where the application injects one. Otherwise there is no
 table, no line in the log and no statement. So `vanillabp.outbox.create-schema: false` with a missing table
 does not end the start here, unlike for the other tables. The start shows the DDL, and the first call fails.

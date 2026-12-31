@@ -44,6 +44,17 @@ public final class TestConnections implements JdbcIdempotentCallConnections {
 
   }
 
+  /**
+   * Rolls back a transaction which a failed test left open. Another test would wait for its locks.
+   */
+  void endWhatIsLeft() throws SQLException {
+
+    if (running.get() != null) {
+      rollback();
+    }
+
+  }
+
   void begin() throws SQLException {
 
     final var connection = database.connect();

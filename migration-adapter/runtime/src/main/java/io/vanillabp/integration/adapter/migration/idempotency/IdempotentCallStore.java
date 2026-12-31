@@ -39,6 +39,7 @@ public interface IdempotentCallStore {
    *          <code>null</code>
    * @param reservedAt The moment of the reservation
    * @return Whether the key was free
+   * @throws SameCallIsRunningException If another transaction holds the key and did not end in time
    */
   boolean reserveInATransactionOfItsOwn(
       String key,
@@ -127,6 +128,27 @@ public interface IdempotentCallStore {
         """
             Another transaction reserved the key '%s' at the same moment, so the same call runs \
             twice right now! This one lost and has to roll back. Try again later: the call is then \
+            answered as a repetition, or it runs if the other one failed."""
+            .formatted(key), cause);
+
+  }
+
+  /**
+   * What a call gets which reserves in a transaction of its own, where another transaction holds
+   * the key and does not end in time.
+   *
+   * @param key The key both calls use
+   * @param cause What the database said
+   * @return The exception to throw
+   */
+  static SameCallIsRunningException sameCallHoldsTheKey(
+      final String key,
+      final Throwable cause) {
+
+    return new SameCallIsRunningException(
+        """
+            Another transaction holds the key '%s' and did not end in time, so the same call runs \
+            right now! This one reserved nothing and did no work. Try again later: the call is then \
             answered as a repetition, or it runs if the other one failed."""
             .formatted(key), cause);
 

@@ -9,7 +9,6 @@ import io.vanillabp.integration.adapter.migration.jdbc.JdbcDialect;
 import io.vanillabp.integration.adapter.migration.jdbc.JdbcFailures;
 import io.vanillabp.integration.adapter.migration.jdbc.JdbcSchema;
 import io.vanillabp.integration.adapter.migration.jdbc.UtcTimestamps;
-import io.vanillabp.integration.adapter.migration.transaction.TransactionLoss;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -193,6 +192,11 @@ public class JdbcIdempotentCallStore implements IdempotentCallStore {
             }
           });
     } catch (final SQLException e) {
+      if (JdbcFailures.isHeldUpByAnotherTransaction(e)) {
+        // a call with AT_LEAST_ONCE holds the key in its running transaction. Nobody knows yet
+        // whether it commits, so this is neither the first call nor a repetition
+        throw IdempotentCallStore.sameCallHoldsTheKey(key, e);
+      }
       throw couldNotReserve(key, e);
     }
 
@@ -224,7 +228,9 @@ public class JdbcIdempotentCallStore implements IdempotentCallStore {
       insert(connection, key, context, reservedAt);
       return true;
     } catch (final SQLException e) {
-      if (JdbcFailures.isDuplicateKey(e) || TransactionLoss.endedTheTransaction(e)) {
+      // the first call may hold its transaction longer than the database lets this one wait. On a
+      // database whose readers wait too, the read above can already meet that
+      if (JdbcFailures.isDuplicateKey(e) || JdbcFailures.isHeldUpByAnotherTransaction(e)) {
         throw IdempotentCallStore.sameCallIsRunning(key, e);
       }
       throw couldNotReserve(key, e);

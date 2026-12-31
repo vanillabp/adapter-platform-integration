@@ -9,10 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -73,6 +76,17 @@ public class RepeatedCallsOnPostgresTest {
       });
     } catch (final SQLException e) {
       throw new IllegalStateException(e);
+    }
+
+  }
+
+  private final List<TestConnections> opened = new ArrayList<>(List.of(transaction));
+
+  @AfterEach
+  public void endTheTransactions() throws SQLException {
+
+    for (final var connections : opened) {
+      connections.endWhatIsLeft();
     }
 
   }
@@ -177,6 +191,70 @@ public class RepeatedCallsOnPostgresTest {
     transaction.rollback();
 
     assertEquals(0, count(IdempotencyProperties.DEFAULT_TABLE));
+
+  }
+
+  private TestConnections withTheSetting(
+      final String setting) {
+
+    final var connections = TestConnections.to(() -> {
+      final var connection = DriverManager
+          .getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+      try (var statement = connection.createStatement()) {
+        statement.execute("SET %s".formatted(setting));
+      }
+      return connection;
+    });
+    opened.add(connections);
+    return connections;
+
+  }
+
+  private static StoredIdempotentCalls on(
+      final TestConnections connections) {
+
+    return new StoredIdempotentCalls(
+        new JdbcIdempotentCallStore(connections, IdempotencyProperties.DEFAULT_TABLE), new IdempotencyProperties(), true, () -> null);
+
+  }
+
+  @Test
+  @DisplayName("The first call takes longer than lock_timeout: the second one hears that the same call runs")
+  public void theFirstCallHoldsItsTransaction() throws Exception {
+
+    transaction.begin();
+    assertTrue(calls.firstTimeForKey("key", AT_LEAST_ONCE));
+
+    final var second = withTheSetting("lock_timeout = '200ms'");
+    second.begin();
+    assertThrows(SameCallIsRunningException.class, () -> on(second).firstTimeForKey("key", AT_LEAST_ONCE));
+    second.rollback();
+    assertThrows(SameCallIsRunningException.class, () -> on(second).firstTimeForKey("key", AT_MOST_ONCE));
+
+    transaction.rollback();
+    assertTrue(on(second).firstTimeForKey("key", AT_MOST_ONCE), "nothing was reserved, and the first call failed");
+
+  }
+
+  @Test
+  @DisplayName("A statement timeout and a transaction which failed before say nothing about another call")
+  public void otherFailures() throws Exception {
+
+    transaction.begin();
+    assertTrue(calls.firstTimeForKey("key", AT_LEAST_ONCE));
+    final var second = withTheSetting("statement_timeout = '200ms'");
+    second.begin();
+    final var tooSlow = assertThrows(
+        IllegalStateException.class,
+        () -> on(second).firstTimeForKey("key", AT_LEAST_ONCE));
+    assertTrue(tooSlow.getMessage().contains("Could not reserve"), tooSlow.getMessage());
+
+    final var failedBefore = assertThrows(
+        IllegalStateException.class,
+        () -> on(second).firstTimeForKey("another key", AT_LEAST_ONCE));
+    assertTrue(failedBefore.getMessage().contains("Could not reserve"), failedBefore.getMessage());
+    second.rollback();
+    transaction.rollback();
 
   }
 

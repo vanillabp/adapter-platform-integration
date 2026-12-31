@@ -129,7 +129,8 @@ public interface IdempotentCalls {
      * repetition, although the first one may still roll back.
      * <p>
      * If the same call runs in another transaction at the same moment, one of the two wins. The
-     * other one gets a {@link SameCallIsRunningException}.
+     * other one waits for it, and gets a {@link SameCallIsRunningException} if the first one commits
+     * or takes longer than the database lets it wait.
      */
     AT_LEAST_ONCE
 
@@ -168,6 +169,10 @@ public interface IdempotentCalls {
 
   /**
    * Does the work, unless a call with the same key did it before. This works everywhere.
+   * <p>
+   * Do not make a call inside of another one with the same key. The inner one may wait for the
+   * transaction of the outer one, so for its own thread. A database without a lock timeout never
+   * ends that.
    * <p>
    * This default is for a double in a test. It knows no store, so it does not take a key back.
    *
