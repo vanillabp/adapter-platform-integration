@@ -12,6 +12,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -87,6 +89,17 @@ public class StoredIdempotentCallsTest {
         .stream()
         .map(ILoggingEvent::getFormattedMessage)
         .collect(Collectors.joining("\n"));
+
+  }
+
+  private final List<TestConnections> opened = new ArrayList<>(List.of(transaction));
+
+  @AfterEach
+  public void endTheTransactions() throws SQLException {
+
+    for (final var connections : opened) {
+      connections.endWhatIsLeft();
+    }
 
   }
 
@@ -827,6 +840,72 @@ public class StoredIdempotentCallsTest {
         () -> calls.onceForKey("key", AT_MOST_ONCE, this::work, () -> "again"));
 
     assertTrue(failure.getMessage().contains("Could not reserve the key 'key'"), failure.getMessage());
+
+  }
+
+  private StoredIdempotentCalls on(
+      final TestConnections connections) {
+
+    return new StoredIdempotentCalls(
+        new JdbcIdempotentCallStore(connections, IdempotencyProperties.DEFAULT_TABLE), new IdempotencyProperties(), true, () -> null);
+
+  }
+
+  /**
+   * Connections which do not wait long. The timeout is a setting of the session, so the other
+   * connections of this test keep theirs.
+   */
+  private TestConnections withALockTimeoutOf(
+      final int milliseconds) {
+
+    final var connections = TestConnections.to(() -> {
+      final var connection = connect();
+      try (var statement = connection.createStatement()) {
+        statement.execute("SET LOCK_TIMEOUT %d".formatted(milliseconds));
+      }
+      return connection;
+    });
+    opened.add(connections);
+    return connections;
+
+  }
+
+  @Test
+  @DisplayName("The first call takes longer than the second one waits: the second one hears that the same call runs")
+  public void theFirstCallHoldsItsTransaction() throws Exception {
+
+    transaction.begin();
+    assertTrue(calls.firstTimeForKey("key", AT_LEAST_ONCE));
+
+    final var second = withALockTimeoutOf(200);
+    second.begin();
+    assertThrows(SameCallIsRunningException.class, () -> on(second).firstTimeForKey("key", AT_LEAST_ONCE));
+    second.rollback();
+
+    transaction.commit();
+    second.begin();
+    assertFalse(on(second).firstTimeForKey("key", AT_LEAST_ONCE));
+    second.rollback();
+
+  }
+
+  @Test
+  @DisplayName("At most once waits as well, reserves nothing, and says that the same call runs")
+  public void atMostOnceWhileAnotherTransactionHoldsTheKey() throws Exception {
+
+    final var second = on(withALockTimeoutOf(200));
+    transaction.begin();
+    assertTrue(calls.firstTimeForKey("key", AT_LEAST_ONCE));
+
+    final var refused = assertThrows(
+        SameCallIsRunningException.class,
+        () -> second.onceForKey("key", AT_MOST_ONCE, this::work, () -> "again"));
+    assertTrue(refused.getMessage().contains("reserved nothing"), refused.getMessage());
+    assertEquals(0, work.get());
+
+    // the first call failed, so the second one may do the work now
+    transaction.rollback();
+    assertEquals("worked 1", second.onceForKey("key", AT_MOST_ONCE, this::work, () -> "again"));
 
   }
 

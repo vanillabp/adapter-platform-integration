@@ -12,6 +12,8 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.bson.Document;
 import org.jboss.shrinkwrap.api.asset.StringAsset;
@@ -213,6 +215,22 @@ public class MongoPanacheIdempotentCallsTest {
         QuarkusTransaction
             .requiringNew()
             .call(() -> idempotentCalls.onceForKey("caught", AT_LEAST_ONCE, () -> "worked", () -> "again")));
+
+  }
+
+  @Test
+  @DisplayName("At most once waits for a transaction which holds the key, and then counts as a repetition")
+  public void atMostOnceWaits() throws Exception {
+
+    final var second = QuarkusTransaction.requiringNew().call(() -> {
+      assertTrue(idempotentCalls.firstTimeForKey("key", AT_LEAST_ONCE));
+      final var waiting = CompletableFuture.supplyAsync(() -> idempotentCalls.firstTimeForKey("key", AT_MOST_ONCE));
+      // it cannot end before this transaction does, however long the test looks at it
+      assertThrows(TimeoutException.class, () -> waiting.get(1, TimeUnit.SECONDS));
+      return waiting;
+    });
+
+    assertFalse(second.get(1, TimeUnit.MINUTES));
 
   }
 
