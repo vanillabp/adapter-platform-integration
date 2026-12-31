@@ -181,7 +181,7 @@
     {
       "name": "vanillabp.delivery.release-on-workflow-end",
       "type": "java.lang.Boolean",
-      "description": "Whether the records of a workflow are deleted the moment it ends, instead of waiting for 'vanillabp.delivery.retention' to pass. The end of an instance is the one moment after which nothing of it can be redelivered, so the deletion is safe. It is off by default because the end of a workflow is reported only where the application asked for it, so switching it on makes every deployed model of the module carry the listener reporting that end. Overridable per workflow module.",
+      "description": "Whether the records of a workflow are deleted the moment it ends, instead of waiting for 'vanillabp.delivery.retention' to pass. The end of an instance is the one moment after which nothing of it can be redelivered, so the deletion is safe. An engine which runs in the application but commits on its own, such as Camunda 7 on a data source of its own, may still roll the end back. Its records are not released and wait for the retention. It is off by default because the end of a workflow is reported only where the application asked for it, so switching it on makes every deployed model of the module carry the listener reporting that end. Overridable per workflow module.",
       "defaultValue": false
     },
     {

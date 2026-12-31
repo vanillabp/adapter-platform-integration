@@ -239,6 +239,10 @@ public class WorkflowEndedHandlers {
    * records of its processed task deliveries. Then that deletion runs in the same
    * transaction, and this runs even without a <code>&#64;WorkflowEnded</code> method. That
    * is why the adapters attach their listener in that case as well.
+   * <p>
+   * Where the BPMS may still roll the end back
+   * ({@link WorkflowEndedContext#mayStillBeRolledBack()}), only the method is called. No record is
+   * released, and the end is not written down.
    *
    * @param <A> The workflow-aggregate type
    * @param processService The process service of the BPMN process
@@ -255,7 +259,11 @@ public class WorkflowEndedHandlers {
     // operation may arrive, and it leaves the cache long before the hint of a running one
     processService.rememberWorkflowEnded(context.getWorkflowAggregateId(), context.getAdapterId());
 
-    final var releaseRecords = processService.releasesDeliveryRecordsOnWorkflowEnd();
+    // an engine which commits on its own may still roll the end back. Then the workflow runs on,
+    // and a repeated delivery has to find its record. So the retention deletes the records there
+    final var embedded = context.runInCurrentTransaction();
+    final var mayBeRolledBack = !embedded && context.mayStillBeRolledBack();
+    final var releaseRecords = !mayBeRolledBack && processService.releasesDeliveryRecordsOnWorkflowEnd();
     // the time limit of the release, taken BEFORE anything is done. An aggregate may outlive
     // its workflow and get a second one. The records of that second workflow are written
     // after this moment and have to survive
@@ -268,10 +276,14 @@ public class WorkflowEndedHandlers {
     // the end goes into the row about the start of this workflow, whether or not anybody else
     // wants it. An embedded BPMS ends the workflow in the transaction which runs here, so the
     // row belongs to it. A remote BPMS has ended the workflow for good. There the row is only a
-    // hint, and it is written after the work of the application, so it cannot end its transaction
-    final var embedded = context.runInCurrentTransaction();
+    // hint, and it is written after the work of the application, so it cannot end its transaction.
+    // An end which may still be rolled back is not written at all, and the BPMS is asked once the
+    // row gets old
+    final var endIsFinal = !embedded && !mayBeRolledBack;
     if (!embedded && (handler == null) && !releaseRecords) {
-      writeDownTheEnd(processService, context);
+      if (endIsFinal) {
+        writeDownTheEnd(processService, context);
+      }
       return;
     }
 
@@ -300,7 +312,7 @@ public class WorkflowEndedHandlers {
                 ? "reporting the end of the workflow"
                 : "writing down the end of the workflow",
             transactionalWork);
-    if (!embedded) {
+    if (endIsFinal) {
       writeDownTheEnd(processService, context);
     }
 

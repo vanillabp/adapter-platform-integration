@@ -49,6 +49,18 @@ have needed a table for the applications which have none.
 the work of the application, in a transaction of its own (decision 131). A lost end costs one question
 later. For an embedded BPMS it belongs to the transaction which ends the workflow.
 
+**An end which may still be rolled back is not written.** An engine which runs in the application but
+commits on its own, such as Camunda 7 on a data source of its own, reports the end before its commit. If
+that commit fails, the workflow runs on, but its row would count as ended and be deleted without a
+question. The platform cannot tell such an engine from a remote BPMS, so the adapter says it
+(`WorkflowEndedContext#mayStillBeRolledBack`). The BPMS is then asked once the period passed. That costs one
+question per workflow and period, and the answer is right.
+
+`vanillabp.delivery.release-on-workflow-end` releases no records of such an engine, for the same reason. After
+a rollback a task may be delivered again. Without its record the method of the application would run a second
+time. The retention deletes these records. The hint of the BPMS election is still marked as ended. If that
+was too early, it costs one more election and nothing else.
+
 **What stays as it is.** `keep-workflow-start-while-aggregate-exists` decides on top of this. A
 `TaskDeliveryLog` of an application keeps its rows as before, because the new method has a default.
 
