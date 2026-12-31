@@ -342,21 +342,52 @@
             <phase>generate-resources</phase>
             <configuration>
               <target>
+                <!-- the header of a version which is not released yet: when it was generated, the
+                     offline URL, which holds the path of the build machine, and the version of
+                     Liquibase. MySQL and MariaDB have two spaces behind the dashes -->
+                <replaceregexp byline="true">
+                  <regexp pattern="^--\s+Ran at: .*$"/>
+                  <substitution expression="-- Generated from the changelog by the build of VanillaBP ${schema.version.2.1} - do not edit"/>
+                  <fileset dir="${generated.sql.directory}" includes="**/V${schema.version.2.1}__*.sql"/>
+                </replaceregexp>
+                <replaceregexp byline="true">
+                  <regexp pattern="^--\s+Against: .*offline:([a-z0-9]+).*$"/>
+                  <substitution expression="-- Database: \1 (generated offline, no database was contacted)"/>
+                  <fileset dir="${generated.sql.directory}" includes="**/V${schema.version.2.1}__*.sql"/>
+                </replaceregexp>
+                <replaceregexp byline="true">
+                  <regexp pattern="^--\s+Liquibase version: .*$"/>
+                  <substitution expression="-- Written by Liquibase"/>
+                  <fileset dir="${generated.sql.directory}" includes="**/V${schema.version.2.1}__*.sql"/>
+                </replaceregexp>
+                <!-- a released file has to come out with the bytes it was published with, because
+                     Flyway compares the checksum of a file it applied, comments included. So this
+                     repeats the header of the release and is not improved any more.
+                     GeneratedSqlTest holds the checksums. The space in front of PM is a narrow one -->
                 <replaceregexp byline="true">
                   <regexp pattern="^-- Ran at: .*$"/>
                   <substitution expression="-- Generated from the changelog by the build of VanillaBP ${schema.version} - do not edit"/>
                   <fileset dir="${generated.sql.directory}" includes="**/V${schema.version}__*.sql"/>
                 </replaceregexp>
                 <replaceregexp byline="true">
-                  <regexp pattern="^-- Ran at: .*$"/>
-                  <substitution expression="-- Generated from the changelog by the build of VanillaBP ${schema.version.2.1} - do not edit"/>
-                  <fileset dir="${generated.sql.directory}" includes="**/V${schema.version.2.1}__*.sql"/>
-                </replaceregexp>
-                <!-- and the offline URL, which carries an absolute path of the build machine -->
-                <replaceregexp byline="true">
                   <regexp pattern="^-- Against: .*offline:([a-z0-9]+).*$"/>
                   <substitution expression="-- Database: \1 (generated offline, no database was contacted)"/>
-                  <fileset dir="${generated.sql.directory}" includes="**/*.sql"/>
+                  <fileset dir="${generated.sql.directory}" includes="**/V${schema.version}__*.sql"/>
+                </replaceregexp>
+                <replaceregexp byline="true">
+                  <regexp pattern="^--  Ran at: .*$"/>
+                  <substitution expression="--  Ran at: 12/9/26, 12:36 PM"/>
+                  <fileset dir="${generated.sql.directory}" includes="**/mysql/V${schema.version}__*.sql,**/mariadb/V${schema.version}__*.sql"/>
+                </replaceregexp>
+                <replaceregexp byline="true">
+                  <regexp pattern="^--  Against: .*offline:([a-z0-9]+).*$"/>
+                  <substitution expression="--  Against: null@offline:\1?changeLogFile=/home/runner/work/adapter-platform-integration/adapter-platform-integration/schema/target/offline/\1.csv"/>
+                  <fileset dir="${generated.sql.directory}" includes="**/mysql/V${schema.version}__*.sql,**/mariadb/V${schema.version}__*.sql"/>
+                </replaceregexp>
+                <replaceregexp byline="true">
+                  <regexp pattern="^(--\s+)Liquibase version: .*$"/>
+                  <substitution expression="\1Liquibase version: 5.0.4"/>
+                  <fileset dir="${generated.sql.directory}" includes="**/V${schema.version}__*.sql"/>
                 </replaceregexp>
               </target>
             </configuration>

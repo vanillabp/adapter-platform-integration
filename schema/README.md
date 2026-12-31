@@ -123,15 +123,16 @@ databases than the engine. Their files say in their header that they were genera
 says which ones a test covers.
 
 Oracle and DB2 count the length of a `VARCHAR` in bytes, the others count characters. So the keys
-VanillaBP builds (`IDEMPOTENCY_KEY`, `DEDUP_KEY`, `DELIVERY_KEY`, `CALL_KEY`) are measured in bytes of UTF-8,
-and a key which is too long is hashed. It fits on every database. `CALL_KEY` holds ASCII characters
-only, and it has a binary collation on MySQL, MariaDB and SQL Server. These three compare a text without
-looking at upper and lower case otherwise, and two calls would share one key. `AGGREGATE_ID` holds your ID as
-it is, and it is never cut or hashed, because somebody reads it during support. On Oracle and DB2
-an ID of up to 1024 characters with characters outside ASCII (an umlaut, an emoji) can be longer
-than 1024 bytes, and then the insert fails. If your IDs can be like that, widen the column in a
-migration of your own. On Oracle you can also give the column character semantics
-(`VARCHAR2(1024 CHAR)`), and on DB2 a column in `CODEUNITS32`.
+VanillaBP builds (`IDEMPOTENCY_KEY`, `DEDUP_KEY`, `DELIVERY_KEY`, `CALL_KEY`) are measured in bytes
+of UTF-8, and a key which is too long is hashed. It fits on every database. `CALL_KEY` holds ASCII
+characters only, and it has a binary collation on MySQL, MariaDB and SQL Server. These three compare
+a text without looking at upper and lower case otherwise, and two calls would share one key.
+
+`AGGREGATE_ID` holds your ID as it is, and it is never cut or hashed, because somebody reads it
+during support. On Oracle and DB2 an ID of up to 1024 characters with characters outside ASCII (an
+umlaut, an emoji) can be longer than 1024 bytes, and then the insert fails. If your IDs can be like
+that, widen the column in a migration of your own. On Oracle you can also give the column character
+semantics (`VARCHAR2(1024 CHAR)`), and on DB2 a column in `CODEUNITS32`.
 
 ## Why the versions live in separate files
 
@@ -168,6 +169,9 @@ schema/bin/schema-version.sh open 2.1.0    # a new, empty latest.xml, included a
   with `labelFilter` set to that version. This way, the Flyway file of a release holds only the
   statements of that release. Flyway applies files, not diffs. This is on purpose a visible change
   which somebody reviews, not a loop over whatever files happen to be there.
+- After the release, add the checksums of its Flyway files to `GeneratedSqlTest`, taken from the
+  published artifact. Flyway keeps the checksum of a file it applied, comments included. If a later
+  build wrote the file differently, an application which upgrades could not start.
 - A new table also needs its name in `TABLES_OF_VANILLABP` of `ChangelogAppliesTest`, in this
   README and in the wiki pages of the two platform integrations. The test turns red as soon as the
   changelog describes a table which is not in that set. Its message names the places where you
@@ -178,8 +182,9 @@ schema/bin/schema-version.sh open 2.1.0    # a new, empty latest.xml, included a
 1. `maven-clean-plugin` deletes the offline state of Liquibase. Otherwise Liquibase would report
    "database is up to date" on the second build and write an empty file,
 2. `liquibase-maven-plugin` generates one file per database, filtered by the release label,
-3. `maven-antrun-plugin` replaces the two header lines which are not reproducible (the generation
-   time and the offline URL, which carries an absolute path),
+3. `maven-antrun-plugin` replaces the header lines which are not reproducible: the generation time, the
+   offline URL, which carries an absolute path, and the version of Liquibase. The file of a released
+   version gets the header it was published with,
 4. the resources plugin copies everything into the artifact.
 
 So every build generates the SQL again from the changelog. The SQL is not committed, so it cannot
