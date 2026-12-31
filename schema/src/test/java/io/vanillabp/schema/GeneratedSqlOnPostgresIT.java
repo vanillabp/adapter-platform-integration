@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -44,15 +45,21 @@ public class GeneratedSqlOnPostgresIT {
       .parse(ContainerImages.POSTGRESQL));
 
   /**
-   * The generated file as it is in the artifact. An application gets the copy inside the JAR, so
+   * The versions whose statements the artifact ships, in the order in which Flyway applies them.
+   */
+  private static final List<String> VERSIONS = List.of("2.0.0", "2.1.0");
+
+  /**
+   * The generated file of one version as it is in the artifact. An application gets the copy inside the JAR, so
    * this test reads that copy.
    */
-  private static String generatedSql() throws Exception {
+  private static String generatedSql(
+      final String version) throws Exception {
 
     final var path = Path
         .of(
             System.getProperty("vanillabp.schema.generated", "target/classes"),
-            "vanillabp/schema/flyway/postgresql/V2.0.0__vanillabp_schema.sql");
+            "vanillabp/schema/flyway/postgresql/V%s__vanillabp_schema.sql".formatted(version));
     assertTrue(Files.exists(path), "generated file is missing: "
         + path.toAbsolutePath());
     return Files.readString(path);
@@ -86,17 +93,19 @@ public class GeneratedSqlOnPostgresIT {
       // Run it the way Flyway runs a migration: the statements of the file, in order. Comment
       // lines are dropped first. Their prose has apostrophes, and a naive split would take them
       // for string literals. Flyway's own parser knows the difference.
-      final var withoutComments = generatedSql()
-          .lines()
-          .filter(line -> !line.stripLeading().startsWith("--"))
-          .collect(java.util.stream.Collectors.joining("\n"));
-      for (final var statement : withoutComments.split(";")) {
-        final var sql = statement.strip();
-        if (sql.isEmpty()) {
-          continue;
-        }
-        try (var jdbcStatement = connection.createStatement()) {
-          jdbcStatement.execute(sql);
+      for (final var version : VERSIONS) {
+        final var withoutComments = generatedSql(version)
+            .lines()
+            .filter(line -> !line.stripLeading().startsWith("--"))
+            .collect(java.util.stream.Collectors.joining("\n"));
+        for (final var statement : withoutComments.split(";")) {
+          final var sql = statement.strip();
+          if (sql.isEmpty()) {
+            continue;
+          }
+          try (var jdbcStatement = connection.createStatement()) {
+            jdbcStatement.execute(sql);
+          }
         }
       }
 

@@ -1108,6 +1108,7 @@ classDiagram
     +runInCurrentTransaction() boolean  «default false · C7 true, except on an own engine datasource»
     +getAdapterId() String  «default null — fills the election cache»
     +getDeliveryId() String  «default null → a row which deduplicates nothing · C8 job key, PEA task id, C7 the engine's job id on an own datasource and none otherwise, never for a user task»
+    +getRepetitionId() String  «default: the delivery id · an embedded engine answers the id of its job»
     +getActivationId() String  «default null · C7 activityInstanceId, C8 elementInstanceKey, PEA task id»
     +getBpmnElementId() String  «default null · the id a modeller wrote, routes a delivery and travels into the record»
     +getWorkflowId() String  «default null · the BPMS' own id of the running instance»
@@ -2267,6 +2268,37 @@ outcome. The two extension scenarios measure it. Their models hold one user task
 wrote a method, and the log answers nothing for it
 (`ExtensionElectionAndConfigurationTest#anExtensionResolvesTheDeliveryLogOfTheAggregate`,
 `ExtensionEnablementTest#anExtensionResolvesTheDeliveryLogOfTheAggregate`).
+
+#### Calls of the application which come twice (`IdempotentCalls`)
+
+The delivery log protects a `@WorkflowTask` method against a repeated delivery. The application's own
+ways in have `IdempotentCalls` of the integration SPI for that: an API controller, a consumer of
+messages, a scheduled import. The call has a key, and the key is reserved in a store. A repetition
+finds the key.
+
+- `StoredIdempotentCalls` is the one implementation. It builds or takes the key. It hashes a key which
+  is too long or which a database could take for another one, and it picks the way of the reservation from the guarantee. `AT_MOST_ONCE`
+  reserves outside of the running transaction, `AT_LEAST_ONCE` inside of it.
+- `RunningCall` holds what a key is built from in a method which VanillaBP calls. It is opened in four
+  places: around a `@WorkflowTask` method (`MigrationProcessService#executeWorkflowTask`), around a
+  `@WorkflowEnded` method (`WorkflowEndedHandlers`), around a method of an extension
+  (`ExtensionHandlerRegistry`) and around a `@WorkflowStartedByBpms` method
+  (`BpmsInitiatedStartExecution`). The last one has no key. Whoever adds a fifth place where VanillaBP
+  calls the application opens it there too.
+- `IdempotentCallStore` is the store. `JdbcIdempotentCallStore` is shared by both platforms and gets its
+  connections from them. The two MongoDB stores live in the platform integrations, because this module
+  does not know the driver.
+- The keys are deleted by the timer of the delivery log
+  (`TaskDeliveryRetentionCleanup#alsoCleanUp`). A key of the application goes after
+  `vanillabp.idempotency.retention`, and a key which VanillaBP built after
+  `vanillabp.idempotency.task-retention`. The prefix of the key says which one it is.
+- An application which never injects the bean gets no table, no line in its log and no statement. On
+  Spring Boot the beans are lazy. On Quarkus, ArC removes a bean which nobody injects, and the startup
+  looks at what is left. `AnApplicationWithoutIdempotentCallsTest` holds it on both platforms.
+
+`StoredIdempotentCallsTest` and `RepeatedCallsOnPostgresTest` prove the promises of the SPI, and
+`TheKeyOfARunningCallTest` pins the keys. `DECISIONS.pending/a-call-of-the-application-which-comes-twice-is-done-once.md`
+has the reasons.
 
 #### Two instances creating the schema at once
 

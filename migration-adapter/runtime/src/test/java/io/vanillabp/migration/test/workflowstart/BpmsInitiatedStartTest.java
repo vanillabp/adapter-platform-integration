@@ -18,7 +18,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.vanillabp.integration.adapter.migration.config.AdapterConfigProperties;
+import io.vanillabp.integration.adapter.migration.config.IdempotencyProperties;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.adapter.migration.idempotency.StoredIdempotentCalls;
 import io.vanillabp.integration.adapter.migration.processservice.MigrationProcessService;
 import io.vanillabp.integration.adapter.migration.workflowtask.WorkflowTaskRegistry;
 import io.vanillabp.integration.adapter.spi.MigratableProcessService;
@@ -27,6 +29,7 @@ import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartCont
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartSpec;
 import io.vanillabp.integration.adapter.spi.workflowstart.CallingWorkflow;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
+import io.vanillabp.integration.spi.IdempotentCalls;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.BpmsStartTrigger;
@@ -206,6 +209,23 @@ public class BpmsInitiatedStartTest {
       aggregate.setRegion("built by "
           + trigger.kind());
       return aggregate;
+
+    }
+
+  }
+
+  /**
+   * Builds keys, and nothing else. That needs no store.
+   */
+  private static final IdempotentCalls CALLS = new StoredIdempotentCalls(null, new IdempotencyProperties(), false, () -> null);
+
+  static class KeyNamingService {
+
+    @WorkflowStartedByBpms(id = TIMER_EVENT)
+    public Aggregate build() {
+
+      CALLS.keyOf("mail");
+      return new Aggregate();
 
     }
 
@@ -1554,6 +1574,28 @@ public class BpmsInitiatedStartTest {
                 List.of(
                     BpmsInitiatedStartSpec.of(NONE_EVENT, BpmsStartTrigger.Kind.NONE),
                     BpmsInitiatedStartSpec.of("MessageStart", BpmsStartTrigger.Kind.MESSAGE))));
+
+  }
+
+  @Test
+  @DisplayName("The method has no key for a call, and hears why")
+  public void theMethodHasNoKey() {
+
+    final var testee = registry(new TransactionRunnerStub());
+    testee
+        .registerWorkflowService(
+            MODULE, PROCESS, KeyNamingService.class, KeyNamingService::new, type -> null, processService(
+                stringIdPersistence(), Aggregate.class));
+
+    final var message = assertThrows(
+        IllegalStateException.class,
+        () -> testee
+            .startWorkflowByBpms(
+                MODULE, PROCESS, context(BpmsStartTrigger.Kind.TIMER, TIMER_EVENT, Map.of())))
+        .getMessage();
+
+    assertTrue(message.contains("This is a @WorkflowStartedByBpms method"), message);
+    assertTrue(message.contains("#onceForKey"), message);
 
   }
 

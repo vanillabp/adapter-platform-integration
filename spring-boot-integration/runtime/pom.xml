@@ -164,6 +164,13 @@
       <artifactId>mongodb-driver-core</artifactId>
       <optional>true</optional>
     </dependency>
+    <!-- the compiler reads every constructor of MongoTemplate, and one of them takes the client
+         of this library -->
+    <dependency>
+      <groupId>org.mongodb</groupId>
+      <artifactId>mongodb-driver-sync</artifactId>
+      <optional>true</optional>
+    </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
@@ -264,11 +271,6 @@
     <dependency>
       <groupId>org.mockito</groupId>
       <artifactId>mockito-junit-jupiter</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.mongodb</groupId>
-      <artifactId>mongodb-driver-sync</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>

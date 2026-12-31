@@ -943,7 +943,11 @@ public class ExtensionHandlerRegistry implements ExtensionHandlers {
             call.getPayload(),
             name -> call.getVariables().get(name),
             call::getMultiInstances);
-    final var returned = method.invoke(context);
+    final Object returned;
+    try (var running = io.vanillabp.integration.adapter.migration.idempotency.RunningCall
+        .ofExtension(contract.getExtensionId(), call)) {
+      returned = method.invoke(context);
+    }
 
     // a contract which says it never writes wins over the call. The call's default is to
     // save, so a caller of such a contract cannot say anything else, and nothing is

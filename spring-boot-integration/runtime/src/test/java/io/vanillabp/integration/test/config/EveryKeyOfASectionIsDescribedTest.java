@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.vanillabp.integration.adapter.migration.config.DeliveryProperties;
 import io.vanillabp.integration.adapter.migration.config.ElectionProperties;
+import io.vanillabp.integration.adapter.migration.config.IdempotencyProperties;
 import io.vanillabp.integration.adapter.migration.config.MetricsProperties;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import io.vanillabp.integration.adapter.migration.config.PhaseTwoOutboxProperties;
@@ -59,6 +60,7 @@ public class EveryKeyOfASectionIsDescribedTest {
     final var missing = new TreeSet<String>();
     collectKeysMissingADescription(DeliveryProperties.class, "vanillabp.delivery", described, missing);
     collectKeysMissingADescription(ElectionProperties.class, "vanillabp.election", described, missing);
+    collectKeysMissingADescription(IdempotencyProperties.class, "vanillabp.idempotency", described, missing);
     collectKeysMissingADescription(MetricsProperties.class, "vanillabp.metrics", described, missing);
     collectKeysMissingADescription(TransactionsProperties.class, "vanillabp.transactions", described, missing);
     collectKeysMissingADescription(

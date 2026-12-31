@@ -31,6 +31,7 @@ import org.testcontainers.utility.DockerImageName;
 import io.vanillabp.integration.adapter.migration.config.PhaseTwoOutboxProperties;
 import io.vanillabp.integration.adapter.migration.delivery.JdbcConnectionAccess;
 import io.vanillabp.integration.adapter.migration.delivery.JdbcTaskDeliveryStore;
+import io.vanillabp.integration.adapter.migration.idempotency.JdbcIdempotentCallStore;
 import io.vanillabp.integration.adapter.migration.observability.VanillaBpMetrics;
 import io.vanillabp.integration.adapter.migration.outbox.JdbcPhaseTwoOutboxDispatcher;
 import io.vanillabp.integration.adapter.migration.outbox.JdbcPhaseTwoOutboxStore;
@@ -44,6 +45,7 @@ import io.vanillabp.integration.spi.TaskDelivery;
 import io.vanillabp.integration.test.utils.ContainerImages;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension.SuppressBackgroundOutput;
+import io.vanillabp.migration.test.idempotency.TestConnections;
 
 /**
  * The columns which hold a moment have no time zone. So a node which writes a moment and a
@@ -421,6 +423,34 @@ public class TheStoresWriteTheirTimestampsInUtcTest {
       final Instant recordedAt) {
 
     return new TaskDelivery(deliveryKey, "adapter", MODULE, PROCESS, "4711", null, "aTask", null, null, "COMPLETED", null, null, recordedAt, null);
+
+  }
+
+  @ParameterizedTest(name = "{0}: written in {1}, deleted in {2}")
+  @MethodSource("databasesAndZones")
+  @DisplayName("A key of a repeated call holds UTC, and another zone deletes it neither early nor late")
+  public void theKeyOfARepeatedCallExpiresWhateverTheZone(
+      final Database database,
+      final String writingZone,
+      final String deletingZone) throws Exception {
+
+    assumeTheDatabaseRuns(database);
+    final var table = aTableNamed("CALL_UTC_");
+    final var store = new JdbcIdempotentCallStore(
+        TestConnections.to(database.connectionsOrNull()::acquire), table);
+
+    theJvmRunsIn(writingZone);
+    store.prepare(true);
+    final var now = Instant.now();
+    assertTrue(store.reserveInATransactionOfItsOwn("key", null, now));
+
+    theJvmRunsIn(deletingZone);
+    assertCloseTo(
+        LocalDateTime.ofInstant(now, java.time.ZoneOffset.UTC),
+        rawValueOf(database.connectionsOrNull(), "SELECT CAST(RECORDED_AT AS VARCHAR(30)) FROM %s".formatted(table)),
+        "RECORDED_AT");
+    assertEquals(0, store.deleteKeysOfTheApplication(now.minus(CLOSE_ENOUGH)));
+    assertEquals(1, store.deleteKeysOfTheApplication(now.plus(CLOSE_ENOUGH)));
 
   }
 

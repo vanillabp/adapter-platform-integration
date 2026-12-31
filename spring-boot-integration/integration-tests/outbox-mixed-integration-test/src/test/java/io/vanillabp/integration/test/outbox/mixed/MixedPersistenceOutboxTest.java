@@ -28,6 +28,8 @@ import org.testcontainers.utility.DockerImageName;
 import com.mongodb.ConnectionString;
 
 import io.vanillabp.integration.adapter.migration.config.PhaseTwoOutboxProperties.MongoOutboxProperties;
+import io.vanillabp.integration.adapter.migration.idempotency.IdempotentCallStoreChoice;
+import io.vanillabp.integration.spi.IdempotentCalls;
 import io.vanillabp.integration.test.utils.ContainerImages;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.integration.test.utils.outbox.PhaseTwoOutboxReader;
@@ -52,9 +54,11 @@ import io.vanillabp.spi.process.ProcessService;
  */
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
-@SpringBootTest(classes = {
-    TestApplication.class, MixedPersistenceOutboxTest.MongoConnectionTestConfiguration.class
-})
+@SpringBootTest(
+    classes = {
+        TestApplication.class, MixedPersistenceOutboxTest.MongoConnectionTestConfiguration.class
+    },
+    properties = "vanillabp.idempotency.default-store=jdbc")
 @Testcontainers
 public class MixedPersistenceOutboxTest {
 
@@ -272,6 +276,40 @@ public class MixedPersistenceOutboxTest {
 
     Thread.sleep(UNTIL_NOTHING_MORE_CAN_COME);
     assertTrue(listener.getInvocations().isEmpty());
+
+  }
+
+  @Test
+  @DisplayName("IdempotentCalls: the chosen database is injected, the other one by its name")
+  public void theKeysOfRepeatedCallsLieWhereTheApplicationSays(
+      @Autowired final IdempotentCalls chosen,
+      @Autowired
+      @Qualifier(IdempotentCallStoreChoice.MONGO_BEAN) final IdempotentCalls onMongo) {
+
+    jpaTransactionTemplate
+        .executeWithoutResult(
+            status -> assertTrue(chosen.firstTimeForKey("in-both", IdempotentCalls.Guarantee.AT_LEAST_ONCE)));
+    mongoTransactionTemplate
+        .executeWithoutResult(
+            status -> assertTrue(onMongo.firstTimeForKey("in-both", IdempotentCalls.Guarantee.AT_LEAST_ONCE)));
+
+    // a transaction of the other database does not cover the table, so the call is refused
+    final var message = org.junit.jupiter.api.Assertions
+        .assertThrows(
+            IllegalStateException.class,
+            () -> mongoTransactionTemplate
+                .executeWithoutResult(
+                    status -> chosen.firstTimeForKey("not-covered", IdempotentCalls.Guarantee.AT_LEAST_ONCE)))
+        .getMessage();
+    assertTrue(message.contains("does not cover the database"), message);
+
+    // a transaction of its own works in both
+    mongoTransactionTemplate.executeWithoutResult(status -> {
+      assertTrue(chosen.firstTimeForKey("own", IdempotentCalls.Guarantee.AT_MOST_ONCE));
+      status.setRollbackOnly();
+    });
+    org.junit.jupiter.api.Assertions
+        .assertFalse(chosen.firstTimeForKey("own", IdempotentCalls.Guarantee.AT_MOST_ONCE));
 
   }
 

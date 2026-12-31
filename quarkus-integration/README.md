@@ -412,6 +412,16 @@ same reason: two separate objects give two different answers as soon as one of t
 - The same run refreshes the records of the tasks which are still open. The core collects the keys
   which the BPMS delivered again. `cleanUpExpiredRecords` writes them before it deletes anything.
   The JDBC store writes them in batches, and the MongoDB store with a bulk write.
+- The keys of the application's own calls (`IdempotentCalls`) lie next to the delivery log, but in a
+  store of their own. `buildIdempotentCalls` registers `IdempotentCallsProducer` WITHOUT marking it as
+  unremovable. So ArC removes its beans where nobody injects them, and the startup sees that nobody
+  needs the table. An application with two databases injects the second one with `@Identifier`
+  (`IdempotentCallsWithTwoDatabasesTest`). With MongoDB Panache, the key is part of the MongoDB
+  transaction (`MongoPanacheIdempotentCallsTest`). With the plain client there is none, so the key is
+  written at once and deleted after a rollback (`MongoIdempotentCallsTest`). If the process dies in
+  between, the key stays although the work is lost, so "never lost" does not hold for that call. And
+  a second call sees the key before the first one committed. It counts as a repetition and gets no
+  `SameCallIsRunningException`, although the first one may still roll back.
 - `QuarkusStoreAttributionTest` tests which store each aggregate gets
   (`eachAggregateGetsTheStoreOfItsPersistence`, `awareBeansWin`,
   `aMismatchingSingleDefaultIsRefused`).

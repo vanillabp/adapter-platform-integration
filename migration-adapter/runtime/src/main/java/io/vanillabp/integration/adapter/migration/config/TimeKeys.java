@@ -31,8 +31,11 @@ public final class TimeKeys {
           Map.entry("attempt-frequency", IsoDuration.Lowest.ONE_MILLISECOND),
           Map.entry("max-attempt-frequency", IsoDuration.Lowest.ONE_MILLISECOND),
           Map.entry("wait-for-visibility-at-most", IsoDuration.Lowest.ONE_MILLISECOND),
-          // vanillabp.outbox and every delivery section. Zero keeps the delivery records for good
+          // vanillabp.outbox, vanillabp.idempotency and every delivery section. Zero keeps the
+          // delivery records and the reservations of repeated calls for good
           Map.entry("retention", IsoDuration.Lowest.ZERO),
+          // vanillabp.idempotency. Zero keeps the keys of tasks for good
+          Map.entry("task-retention", IsoDuration.Lowest.ZERO),
           // every delivery section. Zero switches the check off, respectively keeps for good
           Map.entry("max-task-age", IsoDuration.Lowest.ZERO),
           Map.entry("workflow-start-retention", IsoDuration.Lowest.ZERO),
@@ -118,6 +121,11 @@ public final class TimeKeys {
             Map.entry(prefix
                 + ".workflow-adapter-cache.ended-time-to-live",
                 WorkflowAdapterCacheProperties.DEFAULT_ENDED_TIME_TO_LIVE),
+            Map.entry(IdempotencyProperties.RETENTION_PROPERTY, IdempotencyProperties.DEFAULT_RETENTION),
+            Map
+                .entry(
+                    IdempotencyProperties.TASK_RETENTION_PROPERTY,
+                    IdempotencyProperties.DEFAULT_TASK_RETENTION),
             Map.entry(prefix
                 + ".metrics.gauge-cache", MetricsProperties.DEFAULT_GAUGE_CACHE),
             Map.entry(prefix

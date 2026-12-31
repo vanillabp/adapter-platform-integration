@@ -45,6 +45,8 @@ public class QuarkusEmptyTimesAreRefusedTest {
         "vanillabp.outbox.poll-interval", "",
         "vanillabp.outbox.retention", " ",
         "vanillabp.metrics.gauge-cache", "",
+        "vanillabp.idempotency.retention", "",
+        "vanillabp.idempotency.task-retention", "",
         "vanillabp.delivery.workflow-start-retention", "",
         "vanillabp.workflow-modules.loans.message-time-to-live", "",
         "vanillabp.workflow-modules.loans.workflows.LoanApproval.tasks.sign.delivery.max-task-age",
@@ -53,6 +55,8 @@ public class QuarkusEmptyTimesAreRefusedTest {
     assertEquals(
         INTRODUCTION + """
             'vanillabp.delivery.workflow-start-retention' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'P30D'.
+              'vanillabp.idempotency.retention' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'P1D'.
+              'vanillabp.idempotency.task-retention' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'P30D'.
               'vanillabp.metrics.gauge-cache' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'PT10S'.
               'vanillabp.outbox.poll-interval' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'PT10S'.
               'vanillabp.outbox.retention' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'P7D'.

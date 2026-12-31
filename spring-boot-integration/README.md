@@ -212,6 +212,16 @@ services write through (`ExtensionElectionAndConfigurationTest` injects it throu
   which the BPMS delivered again. `cleanUpExpiredRecords` writes them before it deletes anything.
   The JDBC store writes them in batches, and the MongoDB store with a bulk write.
 
+The keys of the application's own calls (`IdempotentCalls`) lie next to the delivery log, but in a store
+of their own. `IdempotentCallsAutoConfiguration` builds one bean per database, and a primary one which
+picks between them (`vanillabp.idempotency.default-store`). All of them are lazy. So the table
+`VANILLABP_IDEMPOTENT_CALL` exists only where the application injects `IdempotentCalls`. The bean gets
+ready in `afterSingletonsInstantiated`, which Spring calls for a lazy bean too, once something injected
+it. `AnApplicationWithoutIdempotentCallsTest` holds both halves. On MongoDB without a
+`MongoTransactionManager`, the key is written at once and deleted after a rollback. If the process dies
+in between, the key stays although the work is lost. And a second call counts as a repetition while the
+first one may still roll back.
+
 ## What is published where
 
 Both contributions below, metrics and health, are optional dependencies of this module. So an

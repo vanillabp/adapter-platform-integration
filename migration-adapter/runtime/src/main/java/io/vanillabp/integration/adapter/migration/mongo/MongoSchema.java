@@ -74,6 +74,14 @@ public final class MongoSchema {
           MongoIndex.readBy("the open tasks of one workflow of the BPMS", "workflowId"));
 
   /**
+   * The index of the collection with the keys of calls which come twice
+   * (<code>vanillabp.idempotency.collection</code>). The key itself is the id of the document, so
+   * it is unique without an index of its own.
+   */
+  public static final List<MongoIndex> IDEMPOTENT_CALL_INDEXES = List
+      .of(MongoIndex.readBy("which keys the retention deletes by age", "recordedAt"));
+
+  /**
    * One index which a collection has today. The platform integration reads it back from the
    * database.
    *

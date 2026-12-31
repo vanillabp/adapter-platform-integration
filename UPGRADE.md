@@ -338,7 +338,8 @@ The names are `VANILLABP_PHASE_TWO_OUTBOX`, `VANILLABP_PHASE_TWO_OUTBOX_PAYLOAD`
 a suffix, unless `vanillabp.outbox.jdbc.payload-table` says otherwise. The delivery table is a store
 of its own and gets its name from `vanillabp.outbox.jdbc.delivery-table`. The claim table does not
 follow the outbox either. Its name comes from `vanillabp.outbox.jdbc.housekeeping-table`. On MongoDB
-the same rules apply to the collections.
+the same rules apply to the collections. A fifth table, `VANILLABP_IDEMPOTENT_CALL`, is only needed
+once your code injects `IdempotentCalls`.
 
 The first adapter of the priority list may need the outbox while none can be resolved. Then the
 application does not boot, and the message names what to add. The transaction which carries the

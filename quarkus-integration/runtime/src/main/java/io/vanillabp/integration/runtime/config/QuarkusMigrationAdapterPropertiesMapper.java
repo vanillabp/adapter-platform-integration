@@ -14,6 +14,7 @@ import io.vanillabp.integration.adapter.migration.config.AdapterConfigProperties
 import io.vanillabp.integration.adapter.migration.config.AdapterProperties;
 import io.vanillabp.integration.adapter.migration.config.DeliveryProperties;
 import io.vanillabp.integration.adapter.migration.config.ElectionProperties;
+import io.vanillabp.integration.adapter.migration.config.IdempotencyProperties;
 import io.vanillabp.integration.adapter.migration.config.IsoDuration;
 import io.vanillabp.integration.adapter.migration.config.MessageAdapterProperties;
 import io.vanillabp.integration.adapter.migration.config.MetricsProperties;
@@ -116,6 +117,7 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     core.election(toCore(properties.election()));
     core.delivery(toCore(properties.delivery()));
     core.metrics(toCore(properties.metrics()));
+    core.idempotency(toCore(properties.idempotency()));
 
     return core.build();
 
@@ -375,6 +377,37 @@ public final class QuarkusMigrationAdapterPropertiesMapper {
     metricsProperties.gaugeCache().map(QuarkusMigrationAdapterPropertiesMapper::duration).ifPresent(core::gaugeCache);
 
     return core.build();
+
+  }
+
+  /**
+   * Copies the section about calls which come twice (<code>vanillabp.idempotency.*</code>).
+   *
+   * @param idempotencyProperties What SmallRye bound below <code>vanillabp.idempotency</code>
+   * @return The section as the core reads it
+   */
+  public IdempotencyProperties toCore(
+      final QuarkusMigrationAdapterProperties.IdempotencyProperties idempotencyProperties) {
+
+    if (idempotencyProperties == null) {
+      return null;
+    }
+
+    final var core = new IdempotencyProperties();
+
+    idempotencyProperties
+        .retention()
+        .map(QuarkusMigrationAdapterPropertiesMapper::duration)
+        .ifPresent(core::setRetention);
+    idempotencyProperties
+        .taskRetention()
+        .map(QuarkusMigrationAdapterPropertiesMapper::duration)
+        .ifPresent(core::setTaskRetention);
+    core.setDefaultStore(unwrap(idempotencyProperties.defaultStore()));
+    core.setTable(idempotencyProperties.table());
+    core.setCollection(idempotencyProperties.collection());
+
+    return core;
 
   }
 

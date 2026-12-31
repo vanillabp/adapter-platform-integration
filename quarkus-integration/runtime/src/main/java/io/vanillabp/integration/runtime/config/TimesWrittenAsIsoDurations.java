@@ -123,6 +123,13 @@ public final class TimesWrittenAsIsoDurations {
       time(PREFIX
           + ".metrics", "gauge-cache", metrics.gaugeCache().orElse(null));
     }
+    final var idempotency = properties.idempotency();
+    if (idempotency != null) {
+      time(PREFIX
+          + ".idempotency", "retention", idempotency.retention().orElse(null));
+      time(PREFIX
+          + ".idempotency", "task-retention", idempotency.taskRetention().orElse(null));
+    }
     delivery(PREFIX, properties.delivery());
     eachOf(PREFIX
         + ".workflow-modules", properties.workflowModules(), this::workflowModule);

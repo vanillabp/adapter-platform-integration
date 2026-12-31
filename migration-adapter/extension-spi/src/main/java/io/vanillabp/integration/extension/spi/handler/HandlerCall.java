@@ -48,6 +48,8 @@ public final class HandlerCall {
 
   private final Object payload;
 
+  private final String eventId;
+
   private final boolean savesWorkflowAggregate;
 
   private HandlerCall(
@@ -67,6 +69,7 @@ public final class HandlerCall {
     // reader would have to guess which scope is which
     this.multiInstances = Collections.unmodifiableMap(new LinkedHashMap<>(builder.multiInstances));
     this.payload = builder.payload;
+    this.eventId = builder.eventId;
     this.savesWorkflowAggregate = builder.savesWorkflowAggregate;
 
   }
@@ -241,6 +244,17 @@ public final class HandlerCall {
   }
 
   /**
+   * Which event this call reports (see {@link Builder#eventId(String)}).
+   *
+   * @return The id of the event, or <code>null</code> if the extension gave none
+   */
+  public String getEventId() {
+
+    return eventId;
+
+  }
+
+  /**
    * Whether VanillaBP saves the aggregate after the method returned. If a contract says
    * that none of its methods writes, that wins over this. So a call of such a contract
    * never saves.
@@ -279,6 +293,8 @@ public final class HandlerCall {
     private final Map<String, HandlerMultiInstance> multiInstances = new LinkedHashMap<>();
 
     private Object payload;
+
+    private String eventId;
 
     private boolean savesWorkflowAggregate = true;
 
@@ -450,6 +466,27 @@ public final class HandlerCall {
         final Object payload) {
 
       this.payload = payload;
+      return this;
+
+    }
+
+    /**
+     * Says which event this call reports. The method can then use
+     * {@link io.vanillabp.integration.spi.IdempotentCalls#once}, because VanillaBP builds the key
+     * from this id.
+     * <p>
+     * The id has to be the SAME when the extension reports one event again, for example after a
+     * rollback. It has to DIFFER between two events about one workflow, like two updates of one
+     * task. It only has to be unique within the workflow and the annotation. Without an id, such
+     * a call of the method fails and says why. Everything else works as before.
+     *
+     * @param eventId The id of the event, or <code>null</code> if there is none
+     * @return This builder
+     */
+    public Builder eventId(
+        final String eventId) {
+
+      this.eventId = eventId;
       return this;
 
     }
