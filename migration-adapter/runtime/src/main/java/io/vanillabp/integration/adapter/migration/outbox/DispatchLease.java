@@ -225,6 +225,11 @@ public class DispatchLease {
       }
       try {
         if (!renewal.renewUntil(entryId, endsAt())) {
+          if (done) {
+            // the dispatch ended while this write was on its way, and marked the entry. So the write
+            // found no row, although nobody took the entry over
+            return;
+          }
           done = true;
           log
               .warn(
