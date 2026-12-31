@@ -28,6 +28,7 @@ import io.vanillabp.integration.adapter.migration.processservice.MigrationProces
 import io.vanillabp.integration.adapter.migration.workflowtask.WorkflowTaskRegistry;
 import io.vanillabp.integration.adapter.spi.MigratableProcessService;
 import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedContext;
+import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
 import io.vanillabp.integration.extension.spi.resolver.TaskDeliveryLogResolver;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
 import io.vanillabp.integration.spi.TaskDelivery;
@@ -38,6 +39,7 @@ import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
 import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 import io.vanillabp.spi.service.WorkflowEnd;
 import io.vanillabp.spi.service.WorkflowEnded;
+import io.vanillabp.spi.service.WorkflowTask;
 import lombok.Getter;
 
 /**
@@ -255,6 +257,20 @@ public class DeliveryRecordReleaseTest {
 
   }
 
+  public static class WorkingService {
+
+    static int calls;
+
+    @WorkflowTask(taskDefinition = "task")
+    public void task(
+        final Aggregate aggregate) {
+
+      calls++;
+
+    }
+
+  }
+
   private final InMemoryPersistence persistence = new InMemoryPersistence();
 
   private final InMemoryDeliveryLog deliveryLog = new InMemoryDeliveryLog();
@@ -356,6 +372,14 @@ public class DeliveryRecordReleaseTest {
   private WorkflowEndedContext context(
       final String aggregateId) {
 
+    return context(aggregateId, false);
+
+  }
+
+  private WorkflowEndedContext context(
+      final String aggregateId,
+      final boolean mayStillBeRolledBack) {
+
     return new WorkflowEndedContext() {
 
       @Override
@@ -381,6 +405,41 @@ public class DeliveryRecordReleaseTest {
       @Override
       public boolean runInCurrentTransaction() {
         return false;
+      }
+
+      @Override
+      public boolean mayStillBeRolledBack() {
+        return mayStillBeRolledBack;
+      }
+
+    };
+
+  }
+
+  private TaskInvocationContext delivery(
+      final String aggregateId,
+      final String deliveryId) {
+
+    return new TaskInvocationContext() {
+
+      @Override
+      public String getAdapterId() {
+        return ADAPTER;
+      }
+
+      @Override
+      public String getTaskDefinition() {
+        return "task";
+      }
+
+      @Override
+      public String getWorkflowAggregateId() {
+        return aggregateId;
+      }
+
+      @Override
+      public String getDeliveryId() {
+        return deliveryId;
       }
 
     };
@@ -424,6 +483,28 @@ public class DeliveryRecordReleaseTest {
         List.of("of-another-aggregate", "of-another-process", "of-another-module", "of-the-second-workflow"),
         List.copyOf(deliveryLog.records.keySet()),
         "only the records of the ended workflow, written before its end, may be released");
+
+  }
+
+  @Test
+  @DisplayName("An end which may still be rolled back releases nothing, so a task delivered again is recognised")
+  public void anEndWhichMayStillBeRolledBackReleasesNothing() {
+
+    WorkingService.calls = 0;
+    final var testee = registry(properties(true, null), WorkingService.class, WorkingService::new);
+    storeAggregate("4711");
+    testee.invokeWorkflowTask(MODULE, PROCESS, delivery("4711", "job-1"));
+
+    testee.workflowEnded(MODULE, PROCESS, context("4711", true));
+    assertEquals(1, deliveryLog.records.size(), "the retention deletes this record, not the end");
+
+    // the engine rolled its step back and hands out the job again
+    testee.invokeWorkflowTask(MODULE, PROCESS, delivery("4711", "job-1"));
+    assertEquals(1, WorkingService.calls, "the method ran a second time");
+
+    // an end which stays releases the record
+    testee.workflowEnded(MODULE, PROCESS, context("4711", false));
+    assertTrue(deliveryLog.records.isEmpty());
 
   }
 

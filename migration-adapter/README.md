@@ -1151,6 +1151,7 @@ classDiagram
     +getEndEventId() String  «default null · C8 always null»
     +getProcessVersion() String
     +runInCurrentTransaction() boolean
+    +mayStillBeRolledBack() boolean  «default false · C7 true on an own engine datasource»
     +getAdapterId() String
     +getWorkflowId() String  «default null · names the workflow, so its open tasks are canceled»
   }
@@ -1630,6 +1631,10 @@ ended instance can be redelivered.
   aggregate, and an `Instant` taken BEFORE the notification is processed. The time limit keeps
   the records of a SECOND workflow on the same aggregate. That is possible, since aggregates live
   longer than their workflows.
+- Nothing is released where the end may still be rolled back
+  (`WorkflowEndedContext.mayStillBeRolledBack()`). That is an engine which runs in the application but commits
+  on its own, such as Camunda 7 on a data source of its own. After a rollback the workflow runs on, and a
+  task which is delivered again has to find its record. The retention deletes the records there.
 - `TaskDeliveryLog.releaseRecordsOf(...)` has a default which deletes nothing. So every store
   written before this stays valid. Reflection answers whether a store implements it, over the
   class the platform integration hands out (`TaskDeliveryLogResolver.storeClassOf`). That method
@@ -2121,7 +2126,9 @@ VanillaBP learns the end in one of these ways, and then it never asks the BPMS a
   `@WorkflowEnded` method, `release-on-workflow-end`, or the release of the election hints. An embedded
   BPMS ends the workflow in the transaction which runs, so the end is written in it. For a remote
   BPMS it is written after the work of the application, in a transaction of its own. A failure there
-  must not end the transaction of the application (decision 131).
+  must not end the transaction of the application (decision 131). An engine which runs in the
+  application but commits on its own may still roll the end back, and says so with
+  `WorkflowEndedContext.mayStillBeRolledBack()`. Its end is not written, and the engine is asked later.
 - An extension which listens at the BPMS itself reports it through `WorkflowElection#reportWorkflowEnd`.
 
 A short workflow may end while its start is still being dispatched. Then there is no row yet.

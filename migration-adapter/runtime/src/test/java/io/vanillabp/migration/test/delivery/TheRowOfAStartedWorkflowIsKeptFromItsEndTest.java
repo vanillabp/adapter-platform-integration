@@ -709,6 +709,16 @@ public class TheRowOfAStartedWorkflowIsKeptFromItsEndTest {
       final boolean embedded,
       final Instant endedAt) {
 
+    return theEnd(workflowId, embedded, false, endedAt);
+
+  }
+
+  private WorkflowEndedContext theEnd(
+      final String workflowId,
+      final boolean embedded,
+      final boolean mayStillBeRolledBack,
+      final Instant endedAt) {
+
     return new WorkflowEndedContext() {
 
       @Override
@@ -739,6 +749,11 @@ public class TheRowOfAStartedWorkflowIsKeptFromItsEndTest {
       @Override
       public boolean runInCurrentTransaction() {
         return embedded;
+      }
+
+      @Override
+      public boolean mayStillBeRolledBack() {
+        return mayStillBeRolledBack;
       }
 
     };
@@ -772,6 +787,25 @@ public class TheRowOfAStartedWorkflowIsKeptFromItsEndTest {
       assertEquals(1, store.deleteEndedWorkflowStarts(Instant.now()));
     }
     assertEquals(List.of(), bpms.askedAbout);
+
+  }
+
+  @Test
+  @DisplayName("An end the engine may still roll back is not written down, so the BPMS is asked about that workflow")
+  public void anEndWhichMayStillBeRolledBack() {
+
+    started(ADAPTER, AGGREGATE, WORKFLOW, LONG_AGO);
+
+    registry().workflowEnded(MODULE, PROCESS, theEnd(null, false, true, Instant.now()));
+
+    assertNull(rowOf(AGGREGATE).taskClosedAt());
+    cleanUp();
+    assertEquals(1, bpms.askedAbout.size(), "the row was not looked at, or it went without a question");
+
+    // in the transaction which ends the workflow, the row is rolled back with the end
+    started(ADAPTER, AGGREGATE, WORKFLOW, LONG_AGO);
+    registry().workflowEnded(MODULE, PROCESS, theEnd(null, true, true, Instant.now()));
+    assertTrue(rowOf(AGGREGATE).taskClosedAt() != null);
 
   }
 

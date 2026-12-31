@@ -62,6 +62,10 @@ public class DeliveryProperties {
    * the moment of the notification, which keeps the records of a SECOND workflow on the same
    * aggregate.
    * <p>
+   * An engine which runs in the application but commits on its own may still roll the end back, such as
+   * Camunda 7 on a data source of its own. Its workflows release nothing, and the retention deletes
+   * their records.
+   * <p>
    * The default is <code>false</code>, for two reasons. The end of a workflow is only
    * reported where the application asked for it. So switching this on makes every deployed
    * model pay for a listener or a worker. And an application may want to keep the records

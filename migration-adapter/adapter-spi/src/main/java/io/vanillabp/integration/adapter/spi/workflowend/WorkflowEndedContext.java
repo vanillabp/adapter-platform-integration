@@ -88,6 +88,29 @@ public interface WorkflowEndedContext {
 
   }
 
+  /**
+   * Whether the BPMS may still roll back the end after this notification was processed. That is the
+   * case for an engine which runs in the application but commits on its own, such as Camunda 7 on a
+   * data source of its own. If its commit fails, the workflow runs on.
+   * <p>
+   * The <code>&#64;WorkflowEnded</code> method is called all the same. But the end is not written into
+   * the row about the start of the workflow. Otherwise that row would be deleted without a question
+   * while the workflow still runs. The BPMS is asked once the row gets old. For the same reason
+   * <code>vanillabp.delivery.release-on-workflow-end</code> releases no records here. A task which the
+   * BPMS delivers again after the rollback has to find its record.
+   * <p>
+   * This is only read where {@link #runInCurrentTransaction()} answers <code>false</code>. In the
+   * current transaction, the row is rolled back together with the end.
+   *
+   * @return Whether the end is not final yet. The default is <code>false</code>, which is right for
+   *         a remote BPMS
+   */
+  default boolean mayStillBeRolledBack() {
+
+    return false;
+
+  }
+
 
   /**
    * The ID of the adapter which delivers this notification about the end of the
