@@ -272,7 +272,10 @@ public final class BpmsInitiatedStartExecution {
     // a report about the aggregate which the method builds would ask about a workflow which
     // nobody can find yet. The start reports its values anyway once the method returned
     try (var running = io.vanillabp.integration.adapter.migration.processservice.RunningBpmsInitiatedStart
-        .of(processService.getWorkflowModuleId(), processService.getBpmnProcessId())) {
+        .of(processService.getWorkflowModuleId(),
+            processService
+                .getBpmnProcessId()); var call = io.vanillabp.integration.adapter.migration.idempotency.RunningCall
+                    .ofWorkflowStart()) {
       DebugTrail.step(CoreStep.CALLING_USER_CODE, "'{}'", handler.describe());
       returned = handler.invoke(context);
       DebugTrail.step(CoreStep.USER_CODE_RETURNED, "'{}'", handler.describe());

@@ -278,6 +278,36 @@ public interface TaskInvocationContext {
   }
 
   /**
+   * What stays the SAME when the BPMS repeats this task, and is NEW in the next round of a loop.
+   * The core puts it into the key which {@link io.vanillabp.integration.spi.IdempotentCalls}
+   * builds for a <code>&#64;WorkflowTask</code> method. So a card is not charged again by a
+   * retry, and it is charged again in round two.
+   * <p>
+   * The default is {@link #getDeliveryId()}, which promises both. Override it where the adapter
+   * reports no delivery id on purpose, but knows such a value. An embedded engine is that case.
+   * It delivers in the transaction of the application, so it needs no delivery log. But the id of
+   * the job which runs the task survives a rollback, and the next round has a job of its own.
+   * Report it here and not as the delivery id, because the delivery id switches on the delivery
+   * log.
+   * <p>
+   * The value only has to be unique together with the BPMN element, the iteration and the task
+   * event of this delivery. So one job which creates two user tasks may name both. Do not report
+   * {@link #getActivationId()} here if the engine makes a new one after a rollback.
+   * <p>
+   * <code>null</code> means "there is none". Then a retry and the next round of a loop look the
+   * same to {@link io.vanillabp.integration.spi.IdempotentCalls}. It says so in a WARN when a call
+   * is skipped because of it. See
+   * {@code DECISIONS.pending/a-call-of-the-application-which-comes-twice-is-done-once.md}.
+   *
+   * @return The value, or <code>null</code>
+   */
+  default String getRepetitionId() {
+
+    return getDeliveryId();
+
+  }
+
+  /**
    * What identifies the ACTIVATION of the BPMN element this delivery belongs to. It is the
    * Camunda 8 element instance key, the activity instance ID of an embedded engine, or
    * whatever the BPMS calls the running instance of the element. Two activations of one

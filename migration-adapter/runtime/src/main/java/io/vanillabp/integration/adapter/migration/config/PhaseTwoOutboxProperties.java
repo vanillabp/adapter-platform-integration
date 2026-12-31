@@ -455,7 +455,7 @@ public class PhaseTwoOutboxProperties {
    * Refuses a configuration in which two stores of one database would work on the same table
    * or collection.
    * <p>
-   * Six names can be set, and nothing about them says that they have to differ. Two stores
+   * These names can be set, and nothing about them says that they have to differ. Two stores
    * which share one place read, count and delete each other's rows. What comes out of that
    * looks like a defect of the outbox, not like a property which somebody wrote twice. The
    * names are compared at startup, because that is the last moment before the first store
@@ -467,6 +467,21 @@ public class PhaseTwoOutboxProperties {
    */
   public void validateStoreNames() {
 
+    validateStoreNamesNextTo(new IdempotencyProperties());
+
+  }
+
+  /**
+   * The same check, together with the store of the calls which come twice. Its names stand in a
+   * section of their own, but it lies in the same database.
+   *
+   * @param idempotency The section <code>vanillabp.idempotency</code>
+   * @throws IllegalStateException Naming both keys, what each of them says, and the way
+   *           out
+   */
+  public void validateStoreNamesNextTo(
+      final IdempotencyProperties idempotency) {
+
     if (jdbc == null) {
       // a binder which maps a missing section to null must not cost the defaults
       jdbc = new JdbcOutboxProperties();
@@ -475,13 +490,17 @@ public class PhaseTwoOutboxProperties {
       // a binder which maps a missing section to null must not cost the defaults
       mongo = new MongoOutboxProperties();
     }
+    final var tables = tablesOfTheRelationalStores();
+    tables.put(IdempotencyProperties.TABLE_PROPERTY, idempotency.getTable());
     refuseTwoStoresInOnePlace(
-        tablesOfTheRelationalStores(),
+        tables,
         name -> name.toUpperCase(Locale.ROOT),
         "table",
         WHAT_TO_DO_ABOUT_TWO_TABLES);
+    final var collections = collectionsOfTheMongoStores();
+    collections.put(IdempotencyProperties.COLLECTION_PROPERTY, idempotency.getCollection());
     refuseTwoStoresInOnePlace(
-        collectionsOfTheMongoStores(),
+        collections,
         UnaryOperator.identity(),
         "collection",
         WHAT_TO_DO_ABOUT_TWO_COLLECTIONS);

@@ -9,7 +9,7 @@ Liquibase changelog and the SQL generated from it.
 1. [Why an artifact of its own](#why-an-artifact-of-its-own)<br>
    For applications which apply a reviewed schema themselves.
 2. [What is in it](#what-is-in-it)<br>
-   The four tables, and the files the artifact ships.
+   The five tables, and the files the artifact ships.
 3. [Why the SQL is generated and not written](#why-the-sql-is-generated-and-not-written)<br>
    Liquibase writes the SQL of each database from one changelog.
 4. [Which databases](#which-databases)<br>
@@ -41,15 +41,19 @@ Liquibase `include` reads the files from the JAR on the classpath.
 | `vanillabp/schema/latest.xml`                                         | the changesets of the version under development              |
 | `vanillabp/schema/flyway/<database>/V<version>__vanillabp_schema.sql` | the same statements as SQL, generated at build time          |
 
-It describes four tables:
+It describes five tables:
 
 - the phase-two outbox (`VANILLABP_PHASE_TWO_OUTBOX`). An outbox keeps calls which run only after
   the database transaction has committed.
 - the log of processed task deliveries (`VANILLABP_TASK_DELIVERY`)
 - the payloads of those phase-two calls which carry one (`VANILLABP_PHASE_TWO_OUTBOX_PAYLOAD`)
 - the claim which says who removes the old rows of a store tonight (`VANILLABP_HOUSEKEEPING`)
+- the keys of the application's own calls (`VANILLABP_IDEMPOTENT_CALL`, since 2.1). Only an application
+  which injects `IdempotentCalls` needs this one. Without it, such an application still starts. It
+  shows the DDL (data definition language, the statement which creates the table), and the first call
+  fails
 
-All four work for a Spring Boot application and for a Quarkus application in the same way, because
+All five work for a Spring Boot application and for a Quarkus application in the same way, because
 both run the same JDBC store. One table is not described: `TXNO_OUTBOX`, the table of the gruelbox
 store in `io.vanillabp:gruelbox-phase-two-outbox`. That schema belongs to gruelbox and its own
 migration tool.
@@ -70,10 +74,11 @@ store writes one too: VanillaBP cleans up its payloads, although the entries bel
 Like the delivery table, the housekeeping table does not follow a renamed outbox, because it belongs
 to no single store.
 
-All four names are properties of the changelog. So you can rename a table without a copy of your own
+All names are properties of the changelog. So you can rename a table without a copy of your own
 of the changelog. `vanillabp.outbox.table`, `vanillabp.payload.table`, `vanillabp.delivery.table`
 and `vanillabp.housekeeping.table` match the runtime keys `vanillabp.outbox.jdbc.table`,
-`.payload-table`, `.delivery-table` and `.housekeeping-table`. Set the same name on both sides.
+`.payload-table`, `.delivery-table` and `.housekeeping-table`.
+`vanillabp.idempotent-call.table` matches `vanillabp.idempotency.table`. Set the same name on both sides.
 Otherwise the runtime looks for a table which the changelog did not build. The generated Flyway
 files have the default names. They are generated while this artifact is built, and at that time
 nobody knows your names. So an application which renames a table applies the changelog with
@@ -118,8 +123,10 @@ databases than the engine. Their files say in their header that they were genera
 says which ones a test covers.
 
 Oracle and DB2 count the length of a `VARCHAR` in bytes, the others count characters. So the keys
-VanillaBP builds (`IDEMPOTENCY_KEY`, `DEDUP_KEY`, `DELIVERY_KEY`) are measured in bytes of UTF-8,
-and a key which is too long is hashed. It fits on every database. `AGGREGATE_ID` holds your ID as
+VanillaBP builds (`IDEMPOTENCY_KEY`, `DEDUP_KEY`, `DELIVERY_KEY`, `CALL_KEY`) are measured in bytes of UTF-8,
+and a key which is too long is hashed. It fits on every database. `CALL_KEY` holds ASCII characters
+only, and it has a binary collation on MySQL, MariaDB and SQL Server. These three compare a text without
+looking at upper and lower case otherwise, and two calls would share one key. `AGGREGATE_ID` holds your ID as
 it is, and it is never cut or hashed, because somebody reads it during support. On Oracle and DB2
 an ID of up to 1024 characters with characters outside ASCII (an umlaut, an emoji) can be longer
 than 1024 bytes, and then the insert fails. If your IDs can be like that, widen the column in a
@@ -183,7 +190,7 @@ changelog describes. It reads the tables, their columns and their indexes from t
 itself. So when a changeset adds a column or an index, the test checks it, and nobody has to write
 it into the test. The test holds only the table names, because this README and the wiki name them
 too. The test does not trust them, it compares them with the changelog. So a release which brings
-a fifth table turns the test red, and the new name gets into all three places.
+another table turns the test red, and the new name gets into all three places.
 `GeneratedSqlOnPostgresIT#postgresAcceptsTheGeneratedSql` runs the generated statements against a
 PostgreSQL container and asks the changelog for the same names.
 

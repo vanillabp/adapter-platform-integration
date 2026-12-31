@@ -139,6 +139,18 @@ public class MongoTaskDeliveryLog implements TaskDeliveryLog, io.vanillabp.integ
 
   }
 
+  /**
+   * The cleanup of this log. The store of the calls which come twice lets it delete its keys too,
+   * so there is one timer per database.
+   *
+   * @return The cleanup
+   */
+  public TaskDeliveryRetentionCleanup getRetentionCleanup() {
+
+    return retentionCleanup;
+
+  }
+
   @Override
   public Optional<TaskDelivery> recordedDelivery(
       final String deliveryKey) {

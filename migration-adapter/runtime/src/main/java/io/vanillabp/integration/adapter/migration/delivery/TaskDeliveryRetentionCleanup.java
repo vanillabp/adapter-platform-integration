@@ -1,6 +1,8 @@
 package io.vanillabp.integration.adapter.migration.delivery;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -27,6 +29,10 @@ import lombok.extern.slf4j.Slf4j;
  * from here. What remains is the last batch before an application went quiet. It is kept
  * until the application works again or restarts. Keeping a record LONGER is the safe side
  * of the window it guards (decision 43 in the repository's DECISIONS.md).
+ * <p>
+ * Another store of VanillaBP which deletes by age can join with
+ * {@link #alsoCleanUp(String, Runnable)}. It then shares the thread and the times, and nothing
+ * else.
  */
 @Slf4j
 public class TaskDeliveryRetentionCleanup {
@@ -57,6 +63,8 @@ public class TaskDeliveryRetentionCleanup {
    * delete what an earlier run already deleted.
    */
   private final AtomicBoolean recordedSinceTheLastRun = new AtomicBoolean(true);
+
+  private final List<JoinedStore> joinedStores = new CopyOnWriteArrayList<>();
 
   private ScheduledExecutorService executor;
 
@@ -119,11 +127,35 @@ public class TaskDeliveryRetentionCleanup {
       return thread;
     });
     executor.execute(() -> run(cleanupAtTheStart));
+    joinedStores.forEach(joined -> executor.execute(joined::cleanUpWhereSomethingWasWritten));
     executor.scheduleWithFixedDelay(
         this::cleanUpWhereSomethingWasRecorded,
         FIRST_FULL_RUN_AFTER.toMillis(),
         Duration.ofHours(INTERVAL_HOURS).toMillis(),
         TimeUnit.MILLISECONDS);
+
+  }
+
+  /**
+   * Lets another store use the timer of this cleanup. Its first run comes at once, or with
+   * {@link #start()} where that was not called yet. So an application which lives for a few
+   * minutes deletes something too. After that it runs with this cleanup, and only where the store
+   * was written to since its last run.
+   *
+   * @param joinedName Names the store in a message about a failure
+   * @param joinedCleanup Deletes what is too old in that store
+   * @return To be run by the store each time it writes something which has to be deleted one day
+   */
+  public synchronized Runnable alsoCleanUp(
+      final String joinedName,
+      final Runnable joinedCleanup) {
+
+    final var joined = new JoinedStore(joinedName, joinedCleanup);
+    joinedStores.add(joined);
+    if (executor != null) {
+      executor.execute(joined::cleanUpWhereSomethingWasWritten);
+    }
+    return joined.writtenSinceTheLastRun;
 
   }
 
@@ -156,6 +188,7 @@ public class TaskDeliveryRetentionCleanup {
    */
   public void cleanUpWhereSomethingWasRecorded() {
 
+    joinedStores.forEach(JoinedStore::cleanUpWhereSomethingWasWritten);
     if (!recordedSinceTheLastRun.getAndSet(false)) {
       return;
     }
@@ -174,6 +207,49 @@ public class TaskDeliveryRetentionCleanup {
       // delete is tried again in an hour, not only at the next record
       recordedSinceTheLastRun.set(true);
       log.warn("Could not clean up expired task-delivery records of '{}'", name, e);
+    }
+
+  }
+
+  /**
+   * One store which uses the timer of this cleanup.
+   */
+  private static final class JoinedStore {
+
+    private final String name;
+
+    private final Runnable cleanup;
+
+    /**
+     * Whether the store was written to. It starts with <code>true</code>, because an earlier run
+     * of the application may have left something.
+     */
+    private final AtomicBoolean written = new AtomicBoolean(true);
+
+    private final Runnable writtenSinceTheLastRun = () -> written.set(true);
+
+    private JoinedStore(
+        final String name,
+        final Runnable cleanup) {
+
+      this.name = name;
+      this.cleanup = cleanup;
+
+    }
+
+    private void cleanUpWhereSomethingWasWritten() {
+
+      if (!written.getAndSet(false)) {
+        return;
+      }
+      try {
+        cleanup.run();
+      } catch (final RuntimeException e) {
+        // it costs disk space, nothing else. The next run tries again
+        written.set(true);
+        log.warn("Could not clean up expired rows in {}", name, e);
+      }
+
     }
 
   }

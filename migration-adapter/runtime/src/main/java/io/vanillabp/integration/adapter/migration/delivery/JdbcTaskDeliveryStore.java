@@ -2,13 +2,13 @@ package io.vanillabp.integration.adapter.migration.delivery;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.SQLIntegrityConstraintViolationException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 import io.vanillabp.integration.adapter.migration.config.PhaseTwoOutboxProperties;
+import io.vanillabp.integration.adapter.migration.jdbc.JdbcFailures;
 import io.vanillabp.integration.adapter.migration.jdbc.JdbcSchema;
 import io.vanillabp.integration.adapter.migration.jdbc.UtcTimestamps;
 import io.vanillabp.integration.spi.TaskDelivery;
@@ -865,7 +865,7 @@ public class JdbcTaskDeliveryStore implements WorkflowStartRows {
       releaseQuietly(connection, savepoint);
       return true;
     } catch (final SQLException e) {
-      if (isDuplicateKey(e)) {
+      if (JdbcFailures.isDuplicateKey(e)) {
         tookBackTheInsert(connection, savepoint, e);
         // another node processed the same delivery at the same time. It wrote the record,
         // and this transaction has nothing to add
@@ -1594,25 +1594,6 @@ public class JdbcTaskDeliveryStore implements WorkflowStartRows {
     } catch (final SQLException e) {
       failure.addSuppressed(e);
     }
-
-  }
-
-  /**
-   * Whether the given exception signals a violated unique constraint, which means that the
-   * delivery was recorded already.
-   *
-   * @param e The exception raised by the insert
-   * @return Whether the insert failed due to a duplicate key
-   */
-  private static boolean isDuplicateKey(
-      final SQLException e) {
-
-    // the JDBC driver of PostgreSQL does not map unique violations to the special subclass.
-    // For such drivers, fall back to the standard SQL state class 23 (integrity constraint
-    // violation)
-    return (e instanceof SQLIntegrityConstraintViolationException) || ((e.getSQLState() != null) && e
-        .getSQLState()
-        .startsWith("23"));
 
   }
 

@@ -22,7 +22,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.vanillabp.integration.adapter.migration.config.AdapterConfigProperties;
+import io.vanillabp.integration.adapter.migration.config.IdempotencyProperties;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.adapter.migration.idempotency.StoredIdempotentCalls;
 import io.vanillabp.integration.adapter.migration.processservice.MigrationProcessService;
 import io.vanillabp.integration.adapter.migration.workflowtask.HandlerMethodsNobodySees;
 import io.vanillabp.integration.adapter.migration.workflowtask.WorkflowTaskRegistry;
@@ -34,6 +36,7 @@ import io.vanillabp.integration.extension.spi.handler.HandlerContext;
 import io.vanillabp.integration.extension.spi.handler.HandlerContract;
 import io.vanillabp.integration.extension.spi.handler.HandlerMultiInstance;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
+import io.vanillabp.integration.spi.IdempotentCalls;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.MultiInstanceIndex;
@@ -385,6 +388,23 @@ public class ExtensionHandlerRegistryTest {
         final Aggregate aggregate) {
 
       throw new IllegalStateException("no note today");
+
+    }
+
+  }
+
+  /**
+   * Builds keys, and nothing else. That needs no store.
+   */
+  private static final IdempotentCalls CALLS = new StoredIdempotentCalls(null, new IdempotencyProperties(), false, () -> null);
+
+  public static class KeyNamingService {
+
+    @Note(element = "TheTask")
+    public String noteOfTheTask(
+        final Payload payload) {
+
+      return CALLS.keyOf("mail");
 
     }
 
@@ -1466,6 +1486,30 @@ public class ExtensionHandlerRegistryTest {
             type -> null,
             processService(new InMemoryPersistence()));
     return registry;
+
+  }
+
+  @Test
+  @DisplayName("A method of an extension can make a call once, where the extension names its event")
+  public void aMethodOfAnExtensionHasAKey() {
+
+    final var handlers = fixture(KeyNamingService.class, KeyNamingService::new, true)
+        .registry()
+        .getExtensionHandlers();
+
+    final var key = handlers
+        .invoke(call("TheTask").eventId("event-1").build())
+        .orElseThrow()
+        .toString();
+    assertTrue(key.startsWith("vanillabp|extension|"), key);
+    assertTrue(key.endsWith("|4711|%s|Note|event-1|mail".formatted(EXTENSION)), key);
+
+    final var message = assertThrows(
+        IllegalStateException.class,
+        () -> handlers.invoke(call("TheTask").build()))
+        .getMessage();
+    assertTrue(message.contains("does not say which event it reports"), message);
+    assertThrows(IllegalStateException.class, () -> CALLS.keyOf("mail"), "nothing is left after the call");
 
   }
 

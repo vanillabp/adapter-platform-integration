@@ -19,13 +19,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.vanillabp.integration.adapter.migration.config.AdapterConfigProperties;
+import io.vanillabp.integration.adapter.migration.config.IdempotencyProperties;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.adapter.migration.idempotency.StoredIdempotentCalls;
 import io.vanillabp.integration.adapter.migration.processservice.MigrationProcessService;
 import io.vanillabp.integration.adapter.migration.workflowtask.WorkflowTaskRegistry;
 import io.vanillabp.integration.adapter.spi.MigratableProcessService;
 import io.vanillabp.integration.adapter.spi.observability.DeliveryLogContext;
 import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedContext;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
+import io.vanillabp.integration.spi.IdempotentCalls;
 import io.vanillabp.integration.spi.TransactionRunner;
 import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -157,6 +160,25 @@ public class WorkflowEndedTest {
         final Aggregate aggregate) {
 
       workflowIdInTheLog = org.slf4j.MDC.get(LogContext.WORKFLOW_ID);
+
+    }
+
+  }
+
+  /**
+   * Builds keys, and nothing else. That needs no store.
+   */
+  private static final IdempotentCalls CALLS = new StoredIdempotentCalls(null, new IdempotencyProperties(), false, () -> null);
+
+  static class KeyNamingService {
+
+    private String key;
+
+    @WorkflowEnded
+    public void ended(
+        final Aggregate aggregate) {
+
+      key = CALLS.keyOf("mail");
 
     }
 
@@ -611,6 +633,20 @@ public class WorkflowEndedTest {
     }
 
     assertEquals("instance-1", service.workflowIdInTheLog);
+
+  }
+
+  @Test
+  @DisplayName("The method can make a call once, and the key is about this end")
+  public void theMethodHasAKey() {
+
+    final var service = new KeyNamingService();
+    storeAggregate("4711");
+
+    registry(KeyNamingService.class, () -> service, new TransactionRunnerStub())
+        .workflowEnded(MODULE, PROCESS, context("4711", WorkflowEnd.Kind.COMPLETED, "Event_Done", false));
+
+    assertEquals("vanillabp|workflow-end|test-module|TestProcess|4711||mail", service.key);
 
   }
 

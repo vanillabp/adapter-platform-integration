@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  The changesets of VanillaBP 2.0.2, the version under development. Append changesets here;
+  The changesets of VanillaBP 2.1.0, the version under development. Append changesets here;
   never touch a file of a released version, its checksum is pinned (see the module's README).
 
   Every file here declares the SAME logicalFilePath, which is why the release can rename this file
@@ -11,6 +11,42 @@
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd"
     logicalFilePath="vanillabp/schema">
 
-  <!-- no change to the schema in 2.0.2 yet -->
+  <changeSet author="VanillaBP" id="vanillabp-idempotent-call-2.1.0" labels="2.1.0">
+    <comment>
+      The keys of the application's own calls (IdempotentCalls). A repeated call finds its key here
+      and its work is not done again. A key which is too long, or which a database could take for
+      another one, is hashed. CONTEXT says what a key of VanillaBP was built from. It is empty for a
+      key which the application brought. The index is the one the retention deletes by.
+    </comment>
+    <createTable tableName="${vanillabp.idempotent-call.table}">
+      <column name="CALL_KEY" type="VARCHAR(512)">
+        <constraints primaryKey="true" nullable="false" />
+      </column>
+      <column name="RECORDED_AT" type="TIMESTAMP">
+        <constraints nullable="false" />
+      </column>
+      <column name="CONTEXT" type="VARCHAR(255)" />
+    </createTable>
+    <createIndex tableName="${vanillabp.idempotent-call.table}" indexName="${vanillabp.idempotent-call.table}_AGE">
+      <column name="RECORDED_AT" />
+    </createIndex>
+    <!-- MySQL's TIMESTAMP ends in 2038 and auto-initializes, which is why the runtime creates
+         DATETIME(6) there as well - an application which starts with the runtime's tables and
+         later switches to this changelog has to end up with the same columns. -->
+    <modifySql dbms="mysql,mariadb">
+      <replace replace="timestamp" with="datetime(6)" />
+    </modifySql>
+    <!-- These databases compare a text without looking at upper and lower case, unless the column
+         says otherwise. Two calls whose keys differ in one letter would then count as one. The
+         others compare byte by byte. -->
+    <modifySql dbms="mysql,mariadb">
+      <replace replace="CALL_KEY VARCHAR(512)"
+          with="CALL_KEY VARCHAR(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin" />
+    </modifySql>
+    <modifySql dbms="mssql">
+      <replace replace="CALL_KEY varchar(512)"
+          with="CALL_KEY varchar(512) COLLATE Latin1_General_100_BIN2" />
+    </modifySql>
+  </changeSet>
 
 </databaseChangeLog>

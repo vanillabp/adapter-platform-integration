@@ -310,6 +310,18 @@ public class JdbcTaskDeliveryLog implements TaskDeliveryLog, JdbcConnectionAcces
 
   }
 
+  /**
+   * The cleanup of this log. The store of the calls which come twice lets it delete its keys too,
+   * so there is one timer per database.
+   *
+   * @return The cleanup, <code>null</code> where this log did not start
+   */
+  public TaskDeliveryRetentionCleanup getRetentionCleanup() {
+
+    return retentionCleanup;
+
+  }
+
   @PreDestroy
   void shutdown() {
 

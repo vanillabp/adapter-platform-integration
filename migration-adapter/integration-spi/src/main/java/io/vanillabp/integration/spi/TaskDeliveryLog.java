@@ -115,6 +115,18 @@ public interface TaskDeliveryLog {
    * Records a processed delivery. Call it inside the transaction which persists the
    * workflow aggregate, while that transaction still runs. The implementation MUST
    * enlist in that transaction.
+   * <p>
+   * <strong>What <code>false</code> means.</strong> Another node processed the same delivery at
+   * the same time and wrote its record first. Both handlers ran, and nothing can undo that. The
+   * core reports it in a WARN and in a metric, and it lets this transaction commit. That is
+   * right: the record which stands describes the same work, and the BPMS gets an answer. A
+   * rollback would only make the BPMS deliver the task once more. Where both changed one
+   * aggregate, its version attribute decides, as for any two writers.
+   * <p>
+   * Not every store gets that far. JDBC takes the failed insert back and returns
+   * <code>false</code>. MongoDB answers the second insert inside of a transaction with a write
+   * conflict and ends that transaction. Then this method throws, and the next delivery is
+   * answered from the record. Both ways end with one record, and with an answer to the BPMS.
    *
    * @param delivery What was processed, and with which outcome
    * @return <code>true</code> if the record was written, <code>false</code> if a

@@ -354,7 +354,10 @@ public class WorkflowEndedHandlers {
     final var aggregateClass = processService.getWorkflowAggregateClass().getName();
     DebugTrail.step(CoreStep.AGGREGATE_LOADED, "'{}'", aggregateClass);
     DebugTrail.step(CoreStep.CALLING_USER_CODE, "'{}'", handler.describe());
-    handler.invoke(workflowAggregate, context);
+    try (var call = io.vanillabp.integration.adapter.migration.idempotency.RunningCall
+        .ofWorkflowEnd(processService.getWorkflowModuleId(), processService.getBpmnProcessId(), context)) {
+      handler.invoke(workflowAggregate, context);
+    }
     DebugTrail.step(CoreStep.USER_CODE_RETURNED, "'{}'", handler.describe());
     processService.saveWorkflowAggregate(workflowAggregate);
     DebugTrail.step(CoreStep.AGGREGATE_SAVED, "'{}'", aggregateClass);

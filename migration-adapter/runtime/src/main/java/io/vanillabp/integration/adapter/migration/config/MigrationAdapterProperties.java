@@ -177,6 +177,13 @@ public class MigrationAdapterProperties extends AdaptersConfigurationProperties 
   private MetricsProperties metrics = new MetricsProperties();
 
   /**
+   * How VanillaBP recognises a call of the application which comes twice (properties section
+   * <code>vanillabp.idempotency</code>, see
+   * {@link io.vanillabp.integration.spi.IdempotentCalls}).
+   */
+  private IdempotencyProperties idempotency = new IdempotencyProperties();
+
+  /**
    * Where every startup check puts what it found. So the whole start says it once, at its
    * end, instead of one line per check (see
    * {@link io.vanillabp.integration.adapter.migration.startup.StartupFindings}).
@@ -2963,11 +2970,16 @@ public class MigrationAdapterProperties extends AdaptersConfigurationProperties 
       metrics = new MetricsProperties();
     }
     metrics.validate();
+    if (idempotency == null) {
+      // a binder which maps a missing section to null must not cost the defaults
+      idempotency = new IdempotencyProperties();
+    }
+    idempotency.validate();
     if (outbox == null) {
       // a binder which maps a missing section to null must not cost the defaults
       outbox = new PhaseTwoOutboxProperties();
     }
-    outbox.validateStoreNames();
+    outbox.validateStoreNamesNextTo(idempotency);
     outbox.validateHousekeeping(startupFindings());
     outbox.validateVisibilityWait();
     validateMaxTaskAge();
@@ -3509,6 +3521,14 @@ public class MigrationAdapterProperties extends AdaptersConfigurationProperties 
     private MetricsProperties metrics = new MetricsProperties();
 
     /**
+     * How VanillaBP recognises a call of the application which comes twice (properties section
+     * <code>vanillabp.idempotency</code>, see
+     * {@link io.vanillabp.integration.spi.IdempotentCalls}). The builder starts from the same
+     * value as the field.
+     */
+    private IdempotencyProperties idempotency = new IdempotencyProperties();
+
+    /**
      * Where every startup check puts what it found. So the whole start says it once, at its
      * end, instead of one line per check (see
      * {@link io.vanillabp.integration.adapter.migration.startup.StartupFindings}). The builder
@@ -3771,6 +3791,22 @@ public class MigrationAdapterProperties extends AdaptersConfigurationProperties 
     }
 
     /**
+     * How VanillaBP recognises a call of the application which comes twice (properties section
+     * <code>vanillabp.idempotency</code>, see
+     * {@link io.vanillabp.integration.spi.IdempotentCalls}).
+     *
+     * @param idempotency The value of {@link #idempotency}
+     * @return This builder, so the calls chain
+     */
+    public B idempotency(
+        final IdempotencyProperties idempotency) {
+
+      this.idempotency = idempotency;
+      return self();
+
+    }
+
+    /**
      * Where every startup check puts what it found. So the whole start says it once, at its
      * end, instead of one line per check (see
      * {@link io.vanillabp.integration.adapter.migration.startup.StartupFindings}).
@@ -3892,6 +3928,9 @@ public class MigrationAdapterProperties extends AdaptersConfigurationProperties 
           + "metrics="
           + metrics
           + ", "
+          + "idempotency="
+          + idempotency
+          + ", "
           + "startupFindings="
           + startupFindings
           + ", "
@@ -3971,6 +4010,7 @@ public class MigrationAdapterProperties extends AdaptersConfigurationProperties 
     this.election = b.election;
     this.delivery = b.delivery;
     this.metrics = b.metrics;
+    this.idempotency = b.idempotency;
     this.startupFindings = b.startupFindings;
     this.retiredAdapters = b.retiredAdapters;
     this.conventionalResourcesLocations = b.conventionalResourcesLocations;
@@ -4185,6 +4225,19 @@ public class MigrationAdapterProperties extends AdaptersConfigurationProperties 
   public MetricsProperties getMetrics() {
 
     return metrics;
+
+  }
+
+  /**
+   * How VanillaBP recognises a call of the application which comes twice (properties section
+   * <code>vanillabp.idempotency</code>, see
+   * {@link io.vanillabp.integration.spi.IdempotentCalls}).
+   *
+   * @return The value of {@link #idempotency}
+   */
+  public IdempotencyProperties getIdempotency() {
+
+    return idempotency;
 
   }
 
@@ -4412,6 +4465,20 @@ public class MigrationAdapterProperties extends AdaptersConfigurationProperties 
       final MetricsProperties metrics) {
 
     this.metrics = metrics;
+
+  }
+
+  /**
+   * How VanillaBP recognises a call of the application which comes twice (properties section
+   * <code>vanillabp.idempotency</code>, see
+   * {@link io.vanillabp.integration.spi.IdempotentCalls}).
+   *
+   * @param idempotency The value of {@link #idempotency}
+   */
+  public void setIdempotency(
+      final IdempotencyProperties idempotency) {
+
+    this.idempotency = idempotency;
 
   }
 

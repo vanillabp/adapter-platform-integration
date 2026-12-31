@@ -18,6 +18,7 @@ import org.slf4j.MDC;
 
 import io.vanillabp.integration.adapter.migration.config.DeliveryProperties;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.adapter.migration.idempotency.RunningCall;
 import io.vanillabp.integration.adapter.migration.observability.CoreStep;
 import io.vanillabp.integration.adapter.migration.observability.VanillaBpMetrics;
 import io.vanillabp.integration.adapter.migration.transaction.AggregateWrite;
@@ -777,7 +778,8 @@ public class MigrationProcessService<A> {
     // what the application plans from inside this handler is planned by THIS activation. That
     // tells multi-instance siblings apart
     try (var activation = RunningActivation
-        .of(context.getActivationId())) {
+        .of(context.getActivationId()); var call = RunningCall
+            .ofTask(workflowModuleId, bpmnProcessId, context)) {
       outcome = deliverWorkflowTask(handler, context, platformTransactionRunner, rollbackRuleRemedies);
       DebugTrail
           .step(

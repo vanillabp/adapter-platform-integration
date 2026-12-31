@@ -17,14 +17,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import io.vanillabp.integration.adapter.migration.config.IdempotencyProperties;
 import io.vanillabp.integration.adapter.migration.config.PhaseTwoOutboxProperties;
 import io.vanillabp.integration.adapter.migration.delivery.JdbcConnectionAccess;
 import io.vanillabp.integration.adapter.migration.delivery.JdbcTaskDeliveryStore;
+import io.vanillabp.integration.adapter.migration.idempotency.JdbcIdempotentCallStore;
 import io.vanillabp.integration.adapter.migration.outbox.JdbcPhaseTwoOutboxDispatcher;
 import io.vanillabp.integration.adapter.migration.outbox.JdbcPhaseTwoOutboxStore;
 import io.vanillabp.integration.adapter.migration.outbox.JdbcPhaseTwoPayloadStore;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.integration.test.utils.schema.ChangelogDescription;
+import io.vanillabp.migration.test.idempotency.TestConnections;
 import liquibase.Contexts;
 import liquibase.LabelExpression;
 import liquibase.Liquibase;
@@ -96,7 +99,8 @@ public class TheRuntimeAndTheChangelogBuildTheSameTablesTest {
 
   /**
    * The database which an application gets when it lets VanillaBP create its tables: the
-   * outbox with the payloads beside it, and the log of the task deliveries.
+   * outbox with the payloads beside it, the log of the task deliveries and the keys of the
+   * calls which come twice.
    *
    * @return A connection to it
    */
@@ -111,6 +115,8 @@ public class TheRuntimeAndTheChangelogBuildTheSameTablesTest {
         .prepareSchema();
     new JdbcTaskDeliveryStore(connections, JdbcTaskDeliveryStore.DEFAULT_TABLE_NAME)
         .createSchemaIfNotExists();
+    new JdbcIdempotentCallStore(TestConnections.to(() -> h2(name)), IdempotencyProperties.DEFAULT_TABLE)
+        .prepare(true);
     return h2(name);
 
   }

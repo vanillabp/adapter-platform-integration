@@ -189,6 +189,8 @@ public class AKeyWhichHoldsATimeTakesAnIsoDurationTest {
             "vanillabp.workflow-adapter-cache.time-to-live=PT2H",
             "vanillabp.workflow-adapter-cache.ended-time-to-live=PT1M",
             "vanillabp.metrics.gauge-cache=PT0S",
+            "vanillabp.idempotency.retention=PT2H",
+            "vanillabp.idempotency.task-retention=P60D",
             MODULE
                 + ".message-time-to-live=PT2M",
             MODULE
@@ -219,6 +221,12 @@ public class AKeyWhichHoldsATimeTakesAnIsoDurationTest {
           assertEquals(Duration.ZERO, properties
               .getMetrics()
               .resolvedGaugeCache());
+          assertEquals(Duration.ofHours(2), properties
+              .getIdempotency()
+              .getRetention());
+          assertEquals(Duration.ofDays(60), properties
+              .getIdempotency()
+              .getTaskRetention());
           assertEquals(Duration.ofMinutes(2), properties.messageTimeToLive("test-module", "OtherProcess", "M"));
           assertEquals(Duration.ofMinutes(4), properties.messageTimeToLive("test-module", "TestProcess",
               "ContractSigned"));

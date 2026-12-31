@@ -558,6 +558,13 @@ process. A Camunda 7 process definition knows it. An engine behind the Process-E
 version tag only where it wants to. So an extension with one half per BPMS answers for the half in
 use (decision 56).
 
+A method of an application may want to do something once, although you report an event twice. It uses
+`IdempotentCalls` for that, and VanillaBP builds the key from the event. So name the event with
+`HandlerCall.Builder#eventId`. The id has to be the same when you report one event again, and
+different for two events about one workflow, like two updates of one task. Leave it out if you have no
+such id. Everything else works as before, and only `IdempotentCalls#once` fails in the method and
+says why.
+
 A version attribute has a trap. VanillaBP checks the wiring before the deployment, when nobody knows
 the version yet. But a call picks its method by version. So a method whose range misses the version
 of the deployed model passes the start. After that, no call of that version finds it.

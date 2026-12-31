@@ -34,6 +34,7 @@
          changes the schema adds changesets labelled with ITS version plus one execution per
          database below, so a Flyway file always holds one release's statements only. -->
     <schema.version>2.0.0</schema.version>
+    <schema.version.2.1>2.1.0</schema.version.2.1>
     <generated.sql.directory>${project.build.directory}/generated-resources</generated.sql.directory>
   </properties>
 
@@ -222,6 +223,90 @@
               <migrationSqlOutputFile>${generated.sql.directory}/vanillabp/schema/flyway/db2/V${schema.version}__vanillabp_schema.sql</migrationSqlOutputFile>
             </configuration>
           </execution>
+          <execution>
+            <id>generate-2.1-h2</id>
+            <goals>
+              <goal>updateSQL</goal>
+            </goals>
+            <phase>generate-resources</phase>
+            <configuration>
+              <url>offline:h2?changeLogFile=${project.build.directory}/offline/h2.csv</url>
+              <labelFilter>${schema.version.2.1}</labelFilter>
+              <migrationSqlOutputFile>${generated.sql.directory}/vanillabp/schema/flyway/h2/V${schema.version.2.1}__vanillabp_schema.sql</migrationSqlOutputFile>
+            </configuration>
+          </execution>
+          <execution>
+            <id>generate-2.1-postgresql</id>
+            <goals>
+              <goal>updateSQL</goal>
+            </goals>
+            <phase>generate-resources</phase>
+            <configuration>
+              <url>offline:postgresql?changeLogFile=${project.build.directory}/offline/postgresql.csv</url>
+              <labelFilter>${schema.version.2.1}</labelFilter>
+              <migrationSqlOutputFile>${generated.sql.directory}/vanillabp/schema/flyway/postgresql/V${schema.version.2.1}__vanillabp_schema.sql</migrationSqlOutputFile>
+            </configuration>
+          </execution>
+          <execution>
+            <id>generate-2.1-mysql</id>
+            <goals>
+              <goal>updateSQL</goal>
+            </goals>
+            <phase>generate-resources</phase>
+            <configuration>
+              <url>offline:mysql?changeLogFile=${project.build.directory}/offline/mysql.csv</url>
+              <labelFilter>${schema.version.2.1}</labelFilter>
+              <migrationSqlOutputFile>${generated.sql.directory}/vanillabp/schema/flyway/mysql/V${schema.version.2.1}__vanillabp_schema.sql</migrationSqlOutputFile>
+            </configuration>
+          </execution>
+          <execution>
+            <id>generate-2.1-mariadb</id>
+            <goals>
+              <goal>updateSQL</goal>
+            </goals>
+            <phase>generate-resources</phase>
+            <configuration>
+              <url>offline:mariadb?changeLogFile=${project.build.directory}/offline/mariadb.csv</url>
+              <labelFilter>${schema.version.2.1}</labelFilter>
+              <migrationSqlOutputFile>${generated.sql.directory}/vanillabp/schema/flyway/mariadb/V${schema.version.2.1}__vanillabp_schema.sql</migrationSqlOutputFile>
+            </configuration>
+          </execution>
+          <execution>
+            <id>generate-2.1-mssql</id>
+            <goals>
+              <goal>updateSQL</goal>
+            </goals>
+            <phase>generate-resources</phase>
+            <configuration>
+              <url>offline:mssql?changeLogFile=${project.build.directory}/offline/mssql.csv</url>
+              <labelFilter>${schema.version.2.1}</labelFilter>
+              <migrationSqlOutputFile>${generated.sql.directory}/vanillabp/schema/flyway/mssql/V${schema.version.2.1}__vanillabp_schema.sql</migrationSqlOutputFile>
+            </configuration>
+          </execution>
+          <execution>
+            <id>generate-2.1-oracle</id>
+            <goals>
+              <goal>updateSQL</goal>
+            </goals>
+            <phase>generate-resources</phase>
+            <configuration>
+              <url>offline:oracle?changeLogFile=${project.build.directory}/offline/oracle.csv</url>
+              <labelFilter>${schema.version.2.1}</labelFilter>
+              <migrationSqlOutputFile>${generated.sql.directory}/vanillabp/schema/flyway/oracle/V${schema.version.2.1}__vanillabp_schema.sql</migrationSqlOutputFile>
+            </configuration>
+          </execution>
+          <execution>
+            <id>generate-2.1-db2</id>
+            <goals>
+              <goal>updateSQL</goal>
+            </goals>
+            <phase>generate-resources</phase>
+            <configuration>
+              <url>offline:db2?changeLogFile=${project.build.directory}/offline/db2.csv</url>
+              <labelFilter>${schema.version.2.1}</labelFilter>
+              <migrationSqlOutputFile>${generated.sql.directory}/vanillabp/schema/flyway/db2/V${schema.version.2.1}__vanillabp_schema.sql</migrationSqlOutputFile>
+            </configuration>
+          </execution>
         </executions>
       </plugin>
 
@@ -260,7 +345,12 @@
                 <replaceregexp byline="true">
                   <regexp pattern="^-- Ran at: .*$"/>
                   <substitution expression="-- Generated from the changelog by the build of VanillaBP ${schema.version} - do not edit"/>
-                  <fileset dir="${generated.sql.directory}" includes="**/*.sql"/>
+                  <fileset dir="${generated.sql.directory}" includes="**/V${schema.version}__*.sql"/>
+                </replaceregexp>
+                <replaceregexp byline="true">
+                  <regexp pattern="^-- Ran at: .*$"/>
+                  <substitution expression="-- Generated from the changelog by the build of VanillaBP ${schema.version.2.1} - do not edit"/>
+                  <fileset dir="${generated.sql.directory}" includes="**/V${schema.version.2.1}__*.sql"/>
                 </replaceregexp>
                 <!-- and the offline URL, which carries an absolute path of the build machine -->
                 <replaceregexp byline="true">

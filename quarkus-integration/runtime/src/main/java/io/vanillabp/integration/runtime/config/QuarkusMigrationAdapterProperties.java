@@ -209,6 +209,13 @@ public interface QuarkusMigrationAdapterProperties {
   MetricsProperties metrics();
 
   /**
+   * How VanillaBP recognises a call of the application which comes twice.
+   *
+   * @return The configuration of {@link io.vanillabp.integration.spi.IdempotentCalls}
+   */
+  IdempotencyProperties idempotency();
+
+  /**
    * The adapter configuration. The VanillaBP Quarkus extension of each adapter defines the
    * properties in detail.
    */
@@ -776,6 +783,55 @@ public interface QuarkusMigrationAdapterProperties {
      * @return The duration one measurement is held for, empty for the default <code>PT10S</code>
      */
     Optional<String> gaugeCache();
+
+  }
+
+  /**
+   * How VanillaBP recognises a call of the application which comes twice. An application which
+   * never injects {@link io.vanillabp.integration.spi.IdempotentCalls} needs none of these keys.
+   */
+  interface IdempotencyProperties {
+
+    /**
+     * How long a key is kept which the application brought. In this time, a call with the same
+     * key counts as a repetition. <code>PT0S</code> keeps these keys for good.
+     *
+     * @return The duration, empty for the default <code>PT24H</code>
+     */
+    Optional<String> retention();
+
+    /**
+     * How long a key is kept which VanillaBP built for a call in a method it called. It has to be
+     * longer than an incident stays open. <code>PT0S</code> keeps these keys for good.
+     *
+     * @return The duration, empty for the default <code>P30D</code>
+     */
+    Optional<String> taskRetention();
+
+    /**
+     * Which database is used in an application which has two: <code>jdbc</code> or
+     * <code>mongo</code>. An application with one database does not need it.
+     *
+     * @return The store, or an empty Optional where the application says nothing
+     */
+    Optional<io.vanillabp.integration.adapter.migration.config.IdempotencyProperties.Store> defaultStore();
+
+    /**
+     * The table of the relational store. <code>vanillabp.outbox.create-schema</code> says
+     * whether VanillaBP creates it.
+     *
+     * @return The table name
+     */
+    @WithDefault(io.vanillabp.integration.adapter.migration.config.IdempotencyProperties.DEFAULT_TABLE)
+    String table();
+
+    /**
+     * The collection of the MongoDB store.
+     *
+     * @return The collection name
+     */
+    @WithDefault(io.vanillabp.integration.adapter.migration.config.IdempotencyProperties.DEFAULT_COLLECTION)
+    String collection();
 
   }
 

@@ -5,5 +5,6 @@ io.vanillabp.integration.outbox.jdbc.JdbcPhaseTwoOutboxAutoConfiguration
 io.vanillabp.integration.outbox.mongo.MongoPhaseTwoOutboxAutoConfiguration
 io.vanillabp.integration.delivery.JdbcTaskDeliveryLogAutoConfiguration
 io.vanillabp.integration.delivery.MongoTaskDeliveryLogAutoConfiguration
+io.vanillabp.integration.idempotency.IdempotentCallsAutoConfiguration
 io.vanillabp.integration.processservice.SpringBootMigrationAdapterAutoConfiguration
 io.vanillabp.integration.deployment.DeploymentAutoConfiguration

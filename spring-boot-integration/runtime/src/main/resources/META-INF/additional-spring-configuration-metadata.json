@@ -226,6 +226,35 @@
       "defaultValue": "rejected"
     },
     {
+      "name": "vanillabp.idempotency.collection",
+      "type": "java.lang.String",
+      "description": "The MongoDB collection in which 'IdempotentCalls' keeps the keys of the application's calls. It is only used by an application which injects 'IdempotentCalls'.",
+      "defaultValue": "vanillabp-idempotent-calls"
+    },
+    {
+      "name": "vanillabp.idempotency.default-store",
+      "type": "io.vanillabp.integration.adapter.migration.config.IdempotencyProperties$Store",
+      "description": "Which database 'IdempotentCalls' uses in an application which has two: 'jdbc' or 'mongo'. A key has to commit together with the work it belongs to. An application with one database does not need it."
+    },
+    {
+      "name": "vanillabp.idempotency.retention",
+      "type": "java.time.Duration",
+      "description": "How long 'IdempotentCalls' recognises a call by a key which the application brought, for example the Idempotency-Key header of a request. After that, the same key counts as a new call. 'PT0S' keeps these keys for good. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "PT24H"
+    },
+    {
+      "name": "vanillabp.idempotency.task-retention",
+      "type": "java.time.Duration",
+      "description": "How long 'IdempotentCalls' recognises a call in a @WorkflowTask method, by the key VanillaBP built. A task comes back once somebody resolved its incident, so the period has to be longer than an incident stays open. 'PT0S' keeps these keys for good. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "P30D"
+    },
+    {
+      "name": "vanillabp.idempotency.table",
+      "type": "java.lang.String",
+      "description": "The table in which 'IdempotentCalls' keeps the keys of the application's calls. Whether VanillaBP creates it is said by 'vanillabp.outbox.create-schema'. It is only used by an application which injects 'IdempotentCalls'.",
+      "defaultValue": "VANILLABP_IDEMPOTENT_CALL"
+    },
+    {
       "name": "vanillabp.metrics.gauge-cache",
       "type": "java.time.Duration",
       "description": "How long the measurement of a gauge which has to ask somebody is reused before it is taken again. Ten seconds is one collection interval, a little under the fifteen seconds Prometheus scrapes with by default, so every scrape gets a measurement of its own while a dashboard opened next to it reads the number that scrape already paid for. 'PT0S' switches the holding off and every collection measures. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",

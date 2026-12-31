@@ -570,6 +570,18 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
                             QuarkusMigrationAdapterProperties.MetricsProperties metrics) implements QuarkusMigrationAdapterProperties {
 
     /**
+     * None of these fixtures says anything about calls which come twice.
+     *
+     * @return Nothing
+     */
+    @Override
+    public QuarkusMigrationAdapterProperties.IdempotencyProperties idempotency() {
+
+      return null;
+
+    }
+
+    /**
      * None of these fixtures says that something else serves a task.
      *
      * @return Nothing
@@ -900,6 +912,46 @@ public class QuarkusMigrationAdapterPropertiesMapperTest {
     final var core = QuarkusMigrationAdapterPropertiesMapper.INSTANCE.toCore(properties);
 
     assertEquals(Duration.ofSeconds(30), core.getMetrics().getGaugeCache());
+
+  }
+
+  @Test
+  @DisplayName("The section about calls which come twice has the core defaults, and its keys travel")
+  public void theIdempotencySectionTravels() {
+
+    final var defaults = QuarkusMigrationAdapterPropertiesMapper.INSTANCE
+        .toCore(
+            new SmallRyeConfigBuilder()
+                .withMapping(QuarkusMigrationAdapterProperties.class)
+                .build()
+                .getConfigMapping(QuarkusMigrationAdapterProperties.class))
+        .getIdempotency();
+    final var coreDefaults = new io.vanillabp.integration.adapter.migration.config.IdempotencyProperties();
+    assertEquals(coreDefaults.getRetention(), defaults.getRetention());
+    assertEquals(coreDefaults.getTaskRetention(), defaults.getTaskRetention());
+    assertEquals(coreDefaults.getTable(), defaults.getTable());
+    assertEquals(coreDefaults.getCollection(), defaults.getCollection());
+    assertNull(defaults.getDefaultStore());
+
+    final var configured = QuarkusMigrationAdapterPropertiesMapper.INSTANCE
+        .toCore(
+            new SmallRyeConfigBuilder()
+                .withMapping(QuarkusMigrationAdapterProperties.class)
+                .withDefaultValue("vanillabp.idempotency.retention", "PT2H")
+                .withDefaultValue("vanillabp.idempotency.task-retention", "P60D")
+                .withDefaultValue("vanillabp.idempotency.default-store", "mongo")
+                .withDefaultValue("vanillabp.idempotency.table", "MY_CALLS")
+                .withDefaultValue("vanillabp.idempotency.collection", "my-calls")
+                .build()
+                .getConfigMapping(QuarkusMigrationAdapterProperties.class))
+        .getIdempotency();
+    assertEquals(Duration.ofHours(2), configured.getRetention());
+    assertEquals(Duration.ofDays(60), configured.getTaskRetention());
+    assertEquals(
+        io.vanillabp.integration.adapter.migration.config.IdempotencyProperties.Store.MONGO,
+        configured.getDefaultStore());
+    assertEquals("MY_CALLS", configured.getTable());
+    assertEquals("my-calls", configured.getCollection());
 
   }
 

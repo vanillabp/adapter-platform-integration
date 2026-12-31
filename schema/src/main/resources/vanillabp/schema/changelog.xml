@@ -34,6 +34,11 @@
        outbox table: it carries one row per store rather than belonging to one -->
   <property name="vanillabp.housekeeping.table" value="VANILLABP_HOUSEKEEPING"/>
 
+  <!-- override in your own changelog which includes this one, to match
+       'vanillabp.idempotency.table'. Only an application which injects IdempotentCalls needs this
+       table -->
+  <property name="vanillabp.idempotent-call.table" value="VANILLABP_IDEMPOTENT_CALL"/>
+
   <!-- released versions, oldest first; the release adds a line here and never touches an existing
        one -->
   <include file="vanillabp/schema/2.0.1.xml"/>

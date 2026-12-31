@@ -392,6 +392,35 @@ public class VanillaBpBuildStepProcessor {
   }
 
   /**
+   * Registers {@link io.vanillabp.integration.spi.IdempotentCalls} and its stores, next to the
+   * delivery logs and on the same conditions.
+   * <p>
+   * The producer is NOT marked as unremovable. The mark would also hold for what it produces. And
+   * whether ArC removes these beans is how the startup sees that nobody injects them (see
+   * {@link io.vanillabp.integration.runtime.idempotency.IdempotentCallsProducer}).
+   *
+   * @param capabilities Capabilities of the project's extensions
+   * @param additionalBeans Producer used to register the beans
+   */
+  @BuildStep
+  void buildIdempotentCalls(
+      final Capabilities capabilities,
+      final BuildProducer<AdditionalBeanBuildItem> additionalBeans) {
+
+    if (capabilities.isPresent(Capability.AGROAL)) {
+      additionalBeans.produce(AdditionalBeanBuildItem
+          .unremovableOf(io.vanillabp.integration.runtime.idempotency.QuarkusJdbcIdempotentCallStore.class));
+    }
+    if (capabilities.isPresent(Capability.MONGODB_CLIENT)) {
+      additionalBeans.produce(AdditionalBeanBuildItem
+          .unremovableOf(io.vanillabp.integration.runtime.idempotency.QuarkusMongoIdempotentCallStore.class));
+    }
+    additionalBeans.produce(new AdditionalBeanBuildItem(
+        io.vanillabp.integration.runtime.idempotency.IdempotentCallsProducer.class));
+
+  }
+
+  /**
    * Beans which implement {@link io.vanillabp.integration.spi.TaskDeliveryLog} or
    * {@link io.vanillabp.integration.spi.TaskDeliveryLogAware} are looked up at runtime, to
    * find the log of each aggregate. Application code does not inject them. So ArC must not

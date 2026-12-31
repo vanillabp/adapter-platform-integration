@@ -47,7 +47,7 @@ public class ChangelogAppliesTest {
    * The tables this module promises, and the only place in its test code which names them.
    * <code>README.md</code> names them too, and so do the wiki pages of the two platform
    * integrations. They are compared against the changelog rather than trusted, so the day a
-   * changeset brings a fifth table, {@link #theChangelogDescribesTheTablesThisModulePromises()}
+   * changeset brings another table, {@link #theChangelogDescribesTheTablesThisModulePromises()}
    * fails and whoever takes the new name over writes it into those documents as well.
    */
   private static final Set<String> TABLES_OF_VANILLABP = Set
@@ -55,7 +55,8 @@ public class ChangelogAppliesTest {
           "VANILLABP_PHASE_TWO_OUTBOX",
           "VANILLABP_PHASE_TWO_OUTBOX_PAYLOAD",
           "VANILLABP_TASK_DELIVERY",
-          "VANILLABP_HOUSEKEEPING");
+          "VANILLABP_HOUSEKEEPING",
+          "VANILLABP_IDEMPOTENT_CALL");
 
   private static Connection h2(
       final String name) throws Exception {
@@ -249,11 +250,11 @@ public class ChangelogAppliesTest {
             "vanillabp.outbox.table", "MY_OUTBOX",
             "vanillabp.delivery.table", "MY_DELIVERIES",
             "vanillabp.payload.table", "MY_PAYLOADS",
-            "vanillabp.housekeeping.table", "MY_HOUSEKEEPING");
+            "vanillabp.housekeeping.table", "MY_HOUSEKEEPING", "vanillabp.idempotent-call.table", "MY_CALLS");
 
     final var changelog = ChangelogDescription.of(renamed);
     assertEquals(
-        Set.of("MY_OUTBOX", "MY_DELIVERIES", "MY_PAYLOADS", "MY_HOUSEKEEPING"),
+        Set.of("MY_OUTBOX", "MY_DELIVERIES", "MY_PAYLOADS", "MY_HOUSEKEEPING", "MY_CALLS"),
         changelog.tableNames(),
         """
             Every table of the changelog takes its name from a property an application can \
