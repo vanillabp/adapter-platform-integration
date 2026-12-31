@@ -813,10 +813,11 @@ public class MongoPhaseTwoOutboxDispatcher implements OutboxHousekeeping.Store {
    * Says that an attempt ended on an entry which this node does not hold any more. So what
    * it wanted to write was dropped.
    * <p>
-   * The renewal said the same thing earlier, at the moment the entry changed hands. This
-   * message is the other end of it, and it is worth its own line. It names the operation
-   * which ran twice. And it proves that the second run did not overwrite what the node
-   * which holds the entry wrote.
+   * Often the renewal said the same earlier, when it met an entry which had changed hands. It says
+   * nothing where the dispatch ended before the next renewal, or while that one was on its way
+   * (see {@link DispatchLease}). Then this is the only message about it. It is worth its own line
+   * in both cases. It names the operation which ran twice. And it proves that the second run did
+   * not overwrite what the node which holds the entry wrote.
    *
    * @param entry The entry which was taken over while this node dispatched it
    */
